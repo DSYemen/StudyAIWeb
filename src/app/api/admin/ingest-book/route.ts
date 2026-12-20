@@ -6,6 +6,17 @@ export const runtime = "nodejs";
 export const maxDuration = 30;
 const MAX_FILE_SIZE = 50 * 1024 * 1024;
 const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+const MARKDOWN_TYPES = new Set(["text/markdown", "text/plain", "application/octet-stream"]);
+
+function isValidUtf8(bytes: Uint8Array) {
+  try {
+    const decoder = new TextDecoder("utf-8", { fatal: true });
+    decoder.decode(bytes);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 export async function POST(request: Request) {
   try {
@@ -24,17 +35,22 @@ export async function POST(request: Request) {
     if (!(file instanceof File) || typeof bookId !== "string" || !/^[\p{L}\p{N}_-]{2,80}$/u.test(bookId)) {
       return NextResponse.json({ error: "بيانات الكتاب أو الملف غير صالحة." }, { status: 400 });
     }
-    if (file.size < 8 || file.size > MAX_FILE_SIZE) {
-      return NextResponse.json({ error: "حجم الملف يجب أن يكون بين 8 بايت و50MB." }, { status: 413 });
+    if (file.size < 1 || file.size > MAX_FILE_SIZE) {
+      return NextResponse.json({ error: "حجم الملف يجب أن يكون بين 1 بايت و50MB." }, { status: 413 });
     }
     const fileName = file.name.toLowerCase();
     const isPdf = fileName.endsWith(".pdf") && file.type === "application/pdf";
     const isDocx = fileName.endsWith(".docx") && file.type === DOCX_MIME;
-    if (!isPdf && !isDocx) return NextResponse.json({ error: "يُقبل PDF أو DOCX فقط بنوع MIME مطابق." }, { status: 415 });
+    const isMarkdown = (fileName.endsWith(".md") || fileName.endsWith(".markdown"))
+      && (!file.type || MARKDOWN_TYPES.has(file.type));
+    if (!isPdf && !isDocx && !isMarkdown) {
+      return NextResponse.json({ error: "يُقبل PDF أو DOCX أو Markdown فقط بنوع MIME مطابق." }, { status: 415 });
+    }
     const buffer = new Uint8Array(await file.arrayBuffer());
     const signature = new TextDecoder().decode(buffer.slice(0, 4));
     if ((isPdf && !new TextDecoder().decode(buffer.slice(0, 5)).startsWith("%PDF-"))
-      || (isDocx && signature !== "PK\u0003\u0004")) {
+      || (isDocx && signature !== "PK\u0003\u0004")
+      || (isMarkdown && !isValidUtf8(buffer))) {
       return NextResponse.json({ error: "محتوى الملف لا يطابق نوع الملف المعلن." }, { status: 415 });
     }
 
@@ -46,7 +62,7 @@ export async function POST(request: Request) {
     const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_").slice(-100);
     const path = `${grade.country_id}/${book.grade_id}/${book.id}/${crypto.randomUUID()}-${safeName}`;
     const { error: storageError } = await supabase.storage.from("curriculum-pdfs").upload(path, buffer, {
-      contentType: isPdf ? "application/pdf" : DOCX_MIME, upsert: false,
+      contentType: isPdf ? "application/pdf" : isDocx ? DOCX_MIME : "text/markdown", upsert: false,
     });
     if (storageError) return NextResponse.json({ error: `تعذر حفظ الملف في Storage: ${storageError.message}` }, { status: 400 });
 

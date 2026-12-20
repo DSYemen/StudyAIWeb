@@ -82,6 +82,7 @@ tr:last-child td { border-bottom:0; }
   padding:10px 11px;font-size:12px;min-height:39px;
 }
 .field textarea { min-height:90px;resize:vertical; }
+.field.drag-active { border:1px dashed #3c9b68;border-radius:10px;padding:10px;background:#f4faf6; }
 .field input:focus,.field select:focus,.field textarea:focus,.search-input:focus { border-color:#6ab186;box-shadow:0 0 0 3px #eaf5ee; }
 .form-footer { display:flex;align-items:center;gap:10px;margin-top:15px; }
 .form-error { color:#b5443d;font-size:12px;margin-top:10px; }

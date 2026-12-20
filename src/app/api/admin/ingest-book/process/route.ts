@@ -5,7 +5,7 @@ import mammoth from "mammoth";
 import { GoogleGenAI } from "@google/genai";
 import { z } from "zod";
 import { generateEmbedding } from "@/lib/ai/embeddings";
-import { chunkPages } from "@/lib/curriculum/chunker";
+import { chunkPages, parseMarkdownFrontmatter } from "@/lib/curriculum/chunker";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { enforceRateLimit } from "@/lib/rate-limit";
 
@@ -13,6 +13,16 @@ export const runtime = "nodejs";
 export const maxDuration = 300;
 
 async function extractDocument(bytes: Uint8Array, path: string) {
+  if (path.toLowerCase().endsWith(".md") || path.toLowerCase().endsWith(".markdown")) {
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    const parsed = parseMarkdownFrontmatter(text);
+    if (!parsed.body.trim()) throw new Error("ملف Markdown فارغ ولا يحتوي على محتوى دراسي.");
+    return [{
+      pageNumber: null,
+      text: parsed.body,
+      frontmatter: parsed.frontmatter,
+    }];
+  }
   if (path.toLowerCase().endsWith(".docx")) {
     const result = await mammoth.extractRawText({ buffer: Buffer.from(bytes) });
     if (result.messages.some((item) => item.type === "error")) throw new Error("تعذر استخراج نص DOCX بشكل كامل.");
@@ -139,7 +149,13 @@ export async function POST(request: Request) {
           content: chunk.content, page_number: chunk.pageNumber, order_index: absoluteIndex,
           parent_id: rootNodeId, path: `/${book.id}/ingest/${job.id}/c${absoluteIndex + 1}`,
           version: 1, token_count: chunk.content.split(/\s+/).length,
-          metadata: { ingestion_job_id: job.id, source_file_path: job.source_file_path, chunk_index: absoluteIndex },
+          metadata: {
+            ingestion_job_id: job.id,
+            source_file_path: job.source_file_path,
+            source_format: job.source_file_path.toLowerCase().endsWith(".md") || job.source_file_path.toLowerCase().endsWith(".markdown") ? "markdown" : job.source_file_path.toLowerCase().endsWith(".docx") ? "docx" : "pdf",
+            chunk_index: absoluteIndex,
+            heading_level: chunk.headingLevel,
+          },
           embedding, is_published: false,
         };
       });

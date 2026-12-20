@@ -13,6 +13,7 @@ export function BookIngestion({ bookId, initialJobs }: { bookId: string; initial
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [jobs, setJobs] = useState(initialJobs);
+  const [dragActive, setDragActive] = useState(false);
 
   async function upload(event: React.FormEvent) {
     event.preventDefault();
@@ -70,11 +71,21 @@ export function BookIngestion({ bookId, initialJobs }: { bookId: string; initial
   return <div style={{ display: "grid", gap: 16 }}>
     <section className="card">
       <h2 className="card-title">رفع كتاب ومعالجته</h2>
-      <p className="card-description">PDF أو DOCX فقط، بحد أقصى 50MB. يبدأ الملف كمسودة؛ لا يُنشر تلقائياً.</p>
+      <p className="card-description">PDF أو DOCX أو Markdown (.md/.markdown)، بحد أقصى 50MB. يحافظ الاستيراد من Markdown على العناوين والبنية؛ يبدأ المحتوى كمسودة ولا يُنشر تلقائياً.</p>
       <form onSubmit={upload} style={{ marginTop: 16 }}>
-        <div className="field">
+        <div
+          className={`field${dragActive ? " drag-active" : ""}`}
+          onDragEnter={(event) => { event.preventDefault(); setDragActive(true); }}
+          onDragOver={(event) => event.preventDefault()}
+          onDragLeave={(event) => { event.preventDefault(); setDragActive(false); }}
+          onDrop={(event) => {
+            event.preventDefault();
+            setDragActive(false);
+            setFile(event.dataTransfer.files?.[0] ?? null);
+          }}
+        >
           <label htmlFor="book-file">ملف الكتاب</label>
-          <input id="book-file" type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" required onChange={(event) => setFile(event.target.files?.[0] ?? null)} />
+          <input id="book-file" type="file" accept=".pdf,.docx,.md,.markdown,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/markdown,text/plain" required onChange={(event) => setFile(event.target.files?.[0] ?? null)} />
         </div>
         <button className="button" type="submit" disabled={!file || busy} style={{ marginTop: 14 }}>
           <FileUp size={15} />{busy ? "جارٍ العمل..." : "رفع الملف وبدء المعالجة"}
