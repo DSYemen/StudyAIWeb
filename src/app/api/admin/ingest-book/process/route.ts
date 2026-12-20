@@ -94,8 +94,9 @@ export async function POST(request: Request) {
     }
     await enforceRateLimit(user.id, "book-process", 3, "1 h");
     const body = z.object({ jobId: z.string().uuid() }).parse(await request.json());
-    const { data: job } = await supabase.from("curriculum_ingestion_jobs")
-      .select("id,book_id,source_file_path,status").eq("id", body.jobId).single();
+    const { data: job, error: jobLookupError } = await supabase.from("curriculum_ingestion_jobs")
+      .select("id,book_id,semester_id,source_file_path,status").eq("id", body.jobId).single();
+    if (jobLookupError) throw new Error(`تعذر قراءة مهمة الاستيراد: ${jobLookupError.message}`);
     if (!job) return NextResponse.json({ error: "مهمة المعالجة غير موجودة." }, { status: 404 });
     const { data: claimed } = await supabase.from("curriculum_ingestion_jobs").update({
       status: "extracting", started_at: new Date().toISOString(), error_message: null, processed_chunks: 0,
@@ -116,6 +117,12 @@ export async function POST(request: Request) {
     const { data: book, error: bookError } = await supabase.from("books")
       .select("id,name,grade_id,semester_id").eq("id", job.book_id).single();
     if (bookError || !book) throw new Error("تعذر قراءة سياق الكتاب.");
+    const semesterId = job.semester_id ?? book.semester_id;
+    if (semesterId) {
+      const { data: semester, error: semesterError } = await supabase.from("semesters")
+        .select("id").eq("id", semesterId).eq("grade_id", book.grade_id).maybeSingle();
+      if (semesterError || !semester) throw new Error("الفصل الدراسي المسجل لا يتبع صف الكتاب.");
+    }
     const { data: grade, error: gradeError } = await supabase.from("grades")
       .select("country_id").eq("id", book.grade_id).single();
     if (gradeError || !grade?.country_id) throw new Error("لم يتم العثور على دولة مرتبطة بصف الكتاب.");
@@ -128,7 +135,7 @@ export async function POST(request: Request) {
     const rootNodeId = `ing_${job.id.replace(/-/g, "")}_root`;
     const { error: rootError } = await supabase.from("nodes").upsert({
       id: rootNodeId, book_id: book.id, country_id: countryId, grade_id: book.grade_id,
-      semester_id: book.semester_id, type: "book", title: book.name, content: null,
+      semester_id: semesterId, type: "book", title: book.name, content: null,
       page_number: null, order_index: 0, parent_id: null,
       path: `/${book.id}/ingest/${job.id}`, version: 1, token_count: 0,
       metadata: { ingestion_job_id: job.id, source_file_path: job.source_file_path, ingestion_root: true },
@@ -145,7 +152,7 @@ export async function POST(request: Request) {
         return {
           id: `ing_${job.id.replace(/-/g, "")}_${absoluteIndex + 1}`,
           book_id: book.id, country_id: countryId, grade_id: book.grade_id,
-          semester_id: book.semester_id, type: "section", title: chunk.title,
+          semester_id: semesterId, type: "section", title: chunk.title,
           content: chunk.content, page_number: chunk.pageNumber, order_index: absoluteIndex,
           parent_id: rootNodeId, path: `/${book.id}/ingest/${job.id}/c${absoluteIndex + 1}`,
           version: 1, token_count: chunk.content.split(/\s+/).length,

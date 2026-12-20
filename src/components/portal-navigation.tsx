@@ -2,13 +2,14 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BookOpen, Boxes, CircleHelp, CreditCard, GraduationCap, LayoutDashboard, Search, Users, Wallet } from "lucide-react";
+import { BookOpen, Boxes, CircleHelp, CreditCard, FileUp, GraduationCap, LayoutDashboard, Search, Users, Wallet } from "lucide-react";
 import type { AdminProfile } from "@/lib/auth";
 
 const items = [
   { href: "/dashboard", label: "الرئيسية", icon: LayoutDashboard, group: "نظرة عامة" },
   { href: "/taxonomy", label: "التصنيفات الدراسية", icon: GraduationCap },
   { href: "/books", label: "الكتب والمناهج", icon: BookOpen },
+  { href: "/curriculum-import", label: "استيراد Markdown", icon: FileUp },
   { href: "/nodes", label: "شجرة المحتوى", icon: Boxes },
   { href: "/question-bank", label: "بنك الأسئلة", icon: CircleHelp },
   { href: "/users", label: "المستخدمون", icon: Users, group: "إدارة المنصة", admin: true },

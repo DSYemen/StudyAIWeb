@@ -9,6 +9,7 @@
 - مشروع Supabase مع تطبيق ملف `curriculum_and_billing_seed.sql` الموجود في جذر هذا المشروع من SQL Editor.
 - Storage buckets: `curriculum-pdfs` خاص و`book-covers` عام، مع سياسات رفع/قراءة خاصة بالمحررين وفق الدليل.
 - متغيرات `.env.example`؛ انسخها إلى `.env.local` واملأ القيم من إعدادات Supabase ومزود Gemini.
+- صفحة `/curriculum-import` لاستيراد Markdown حسب الدولة والصف والفصل والكتاب، مع حفظ المقاطع كمسودات للمراجعة قبل إتاحتها لتطبيق Android.
 
 يدعم التطبيق مفاتيح Supabase الجديدة `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` و`SUPABASE_SECRET_KEY` مع رجوع تلقائي للتوافق مع `NEXT_PUBLIC_SUPABASE_ANON_KEY` و`SUPABASE_SERVICE_ROLE_KEY`. استخدم عنوان المشروع في `NEXT_PUBLIC_SUPABASE_URL` ولا تضع مفاتيح النشر/الخدمة الحديثة في ملف يضاف إلى العميل.
 
@@ -30,6 +31,7 @@
 - Upstash Redis REST مطلوب لتحديد معدل استدعاءات الرفع والمعالجة والبحث. تتوقف هذه العمليات برسالة واضحة إلى أن تتم تهيئته.
 
 نفّذ أيضاً `supabase/storage-policies.sql` في SQL Editor لإنشاء الـ buckets وسياسات Storage المناسبة.
+للمشاريع الموجودة، نفّذ `supabase/markdown-import.sql` مرة واحدة لإضافة الفصل إلى مهام الاستيراد والسماح بملفات Markdown في bucket.
 
 أنشئ حساب المشرف في Supabase Auth أولاً، ثم رقِّ الحساب من SQL Editor:
 

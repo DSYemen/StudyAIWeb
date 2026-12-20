@@ -32,8 +32,13 @@ export async function POST(request: Request) {
     const form = await request.formData();
     const file = form.get("file");
     const bookId = form.get("bookId");
+    const requestedSemesterId = form.get("semesterId");
     if (!(file instanceof File) || typeof bookId !== "string" || !/^[\p{L}\p{N}_-]{2,80}$/u.test(bookId)) {
       return NextResponse.json({ error: "بيانات الكتاب أو الملف غير صالحة." }, { status: 400 });
+    }
+    if (requestedSemesterId !== null
+      && (typeof requestedSemesterId !== "string" || !/^[\p{L}\p{N}_-]{2,80}$/u.test(requestedSemesterId))) {
+      return NextResponse.json({ error: "الفصل الدراسي المحدد غير صالح." }, { status: 400 });
     }
     if (file.size < 1 || file.size > MAX_FILE_SIZE) {
       return NextResponse.json({ error: "حجم الملف يجب أن يكون بين 1 بايت و50MB." }, { status: 413 });
@@ -54,8 +59,16 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "محتوى الملف لا يطابق نوع الملف المعلن." }, { status: 415 });
     }
 
-    const { data: book, error: bookError } = await supabase.from("books").select("id,grade_id").eq("id", bookId).single();
+    const { data: book, error: bookError } = await supabase.from("books")
+      .select("id,grade_id,semester_id").eq("id", bookId).single();
     if (bookError || !book) return NextResponse.json({ error: "الكتاب المحدد غير موجود." }, { status: 404 });
+    if (requestedSemesterId) {
+      const { data: semester, error: semesterError } = await supabase.from("semesters")
+        .select("id").eq("id", requestedSemesterId).eq("grade_id", book.grade_id).maybeSingle();
+      if (semesterError || !semester) {
+        return NextResponse.json({ error: "الفصل لا يتبع الصف الدراسي المرتبط بالكتاب." }, { status: 400 });
+      }
+    }
     const { data: grade, error: gradeError } = await supabase.from("grades").select("country_id").eq("id", book.grade_id).single();
     if (gradeError || !grade) return NextResponse.json({ error: "تعذر تحديد الدولة والصف للكتاب." }, { status: 400 });
 
@@ -67,7 +80,8 @@ export async function POST(request: Request) {
     if (storageError) return NextResponse.json({ error: `تعذر حفظ الملف في Storage: ${storageError.message}` }, { status: 400 });
 
     const { data: job, error: jobError } = await supabase.from("curriculum_ingestion_jobs").insert({
-      book_id: book.id, uploaded_by: user.id, source_file_path: path, status: "queued",
+      book_id: book.id, semester_id: requestedSemesterId || book.semester_id,
+      uploaded_by: user.id, source_file_path: path, status: "queued",
     }).select("id").single();
     if (jobError) {
       await supabase.storage.from("curriculum-pdfs").remove([path]);

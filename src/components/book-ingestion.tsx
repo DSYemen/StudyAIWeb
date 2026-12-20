@@ -6,7 +6,17 @@ import { FileUp, Play } from "lucide-react";
 
 type Job = { id: string; status: string; processed_chunks: number; total_chunks: number; error_message: string | null };
 
-export function BookIngestion({ bookId, initialJobs }: { bookId: string; initialJobs: Job[] }) {
+export function BookIngestion({
+  bookId,
+  initialJobs,
+  semesterId,
+  markdownOnly = false,
+}: {
+  bookId: string;
+  initialJobs: Job[];
+  semesterId?: string;
+  markdownOnly?: boolean;
+}) {
   const router = useRouter();
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
@@ -25,6 +35,7 @@ export function BookIngestion({ bookId, initialJobs }: { bookId: string; initial
       const data = new FormData();
       data.set("file", file);
       data.set("bookId", bookId);
+      if (semesterId) data.set("semesterId", semesterId);
       const response = await fetch("/api/admin/ingest-book", { method: "POST", body: data });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error ?? "تعذر رفع الكتاب.");
@@ -71,7 +82,11 @@ export function BookIngestion({ bookId, initialJobs }: { bookId: string; initial
   return <div style={{ display: "grid", gap: 16 }}>
     <section className="card">
       <h2 className="card-title">رفع كتاب ومعالجته</h2>
-      <p className="card-description">PDF أو DOCX أو Markdown (.md/.markdown)، بحد أقصى 50MB. يحافظ الاستيراد من Markdown على العناوين والبنية؛ يبدأ المحتوى كمسودة ولا يُنشر تلقائياً.</p>
+      <p className="card-description">
+        {markdownOnly
+          ? "ملفات Markdown (.md أو .markdown) بحد أقصى 50MB. تُحفظ المقاطع والتضمينات كمسودات للمراجعة."
+          : "PDF أو DOCX أو Markdown (.md/.markdown)، بحد أقصى 50MB. يحافظ الاستيراد من Markdown على العناوين والبنية؛ يبدأ المحتوى كمسودة ولا يُنشر تلقائياً."}
+      </p>
       <form onSubmit={upload} style={{ marginTop: 16 }}>
         <div
           className={`field${dragActive ? " drag-active" : ""}`}
@@ -85,7 +100,13 @@ export function BookIngestion({ bookId, initialJobs }: { bookId: string; initial
           }}
         >
           <label htmlFor="book-file">ملف الكتاب</label>
-          <input id="book-file" type="file" accept=".pdf,.docx,.md,.markdown,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/markdown,text/plain" required onChange={(event) => setFile(event.target.files?.[0] ?? null)} />
+          <input
+            id="book-file"
+            type="file"
+            accept={markdownOnly ? ".md,.markdown,text/markdown,text/plain" : ".pdf,.docx,.md,.markdown,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/markdown,text/plain"}
+            required
+            onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+          />
         </div>
         <button className="button" type="submit" disabled={!file || busy} style={{ marginTop: 14 }}>
           <FileUp size={15} />{busy ? "جارٍ العمل..." : "رفع الملف وبدء المعالجة"}
