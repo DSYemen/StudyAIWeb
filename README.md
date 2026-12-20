@@ -1,0 +1,51 @@
+# بوابة إدارة مساعد دراستي
+
+بوابة عربية RTL مبنية باستخدام Next.js App Router وTypeScript وSupabase SSR. تدير التصنيفات والكتب والعقد التعليمية وبنك الأسئلة والمستخدمين والباقات والسجل المالي، وتوفر رفع الكتب ومعالجتها واختبار البحث الدلالي.
+
+## المتطلبات والإعداد
+
+- Node.js 20.9 أو أحدث.
+- Next.js 16.3 أو أحدث (المشروع مضبوط على 16.5.3) وReact 19.3.
+- مشروع Supabase مع تطبيق ملف `curriculum_and_billing_seed.sql` الموجود في جذر هذا المشروع من SQL Editor.
+- Storage buckets: `curriculum-pdfs` خاص و`book-covers` عام، مع سياسات رفع/قراءة خاصة بالمحررين وفق الدليل.
+- متغيرات `.env.example`؛ انسخها إلى `.env.local` واملأ القيم من إعدادات Supabase ومزود Gemini.
+- Upstash Redis REST مطلوب لتحديد معدل استدعاءات الرفع والمعالجة والبحث. تتوقف هذه العمليات برسالة واضحة إلى أن تتم تهيئته.
+
+نفّذ أيضاً `supabase/storage-policies.sql` في SQL Editor لإنشاء الـ buckets وسياسات Storage المناسبة.
+
+أنشئ حساب المشرف في Supabase Auth أولاً، ثم رقِّ الحساب من SQL Editor:
+
+```sql
+UPDATE public.profiles
+SET role = 'super_admin'
+WHERE email = 'admin@yourdomain.com';
+```
+
+```powershell
+npm install
+npm run dev
+```
+
+## الوظائف الرئيسية
+
+- مصادقة Supabase عبر كوكيز SSR والتحقق الخادمي من المستخدم الفعلي ودوره وحالة الحساب.
+- إدارة الدول والصفوف والفصول والكتب والمحتوى؛ جميع الكتب والمقاطع الجديدة مسودات افتراضياً.
+- استيراد الأسئلة من JSON/CSV مع فحص المخطط والحجم، وإضافة الأسئلة كمسودات.
+- رفع PDF/DOCX حتى 50MB إلى Storage الخاص، واستخراج النص (مع Gemini OCR للصفحات المصورة ضمن حدود الخدمة)، وتقطيعه مع تداخل، ثم إنشاء Gemini embeddings بدقة 768 وحفظها على دفعات من 50.
+- تسجيل حالة مهام المعالجة، وإعادة محاولة المهام المتعثرة باستخدام معرّفات عقد حتمية لتجنب تكرار المقاطع. تبقى المقاطع الجديدة مسودات ولا يتغير إصدار الكتاب حتى يراجع المحرر المحتوى وينشره.
+- إدارة أدوار الحسابات وحالتها للمشرفين فقط، وإدارة حدود وأسعار الباقات، وقراءة الفواتير والمدفوعات.
+- إنشاء جلسات Stripe Checkout للمستخدم المسجل باشتراك شهري/فصلي/سنوي، مع تحقق المصدر ومفتاح Idempotency وحدود الطلبات.
+- اختبار `match_curriculum_embeddings` بقيود الدولة والصف والفصل، ومعالجة Webhook لفواتير Stripe `invoice.paid` بعد التحقق من التوقيع.
+
+## متغيرات الخادم
+
+`SUPABASE_SERVICE_ROLE_KEY` و`GEMINI_API_KEY` وبيانات Stripe وUpstash لا تستخدم بادئة `NEXT_PUBLIC_` ولا تُرسل إلى المتصفح. لا يعمل Checkout وWebhook إلا بعد ضبط أسرار Stripe. واجهة `POST /api/billing/checkout` تتطلب جلسة مستخدم Supabase أو Bearer token، ومعها `Idempotency-Key` بصيغة UUID و`{ "planId": "plan_pro_monthly" }`. تُمرّر `user_id` و`plan_id` إلى Metadata الاشتراك لتسوية Webhook. عيّن `NEXT_PUBLIC_STUDENT_APP_URL` لتحديد رابط العودة إلى تطبيق الطلاب.
+
+## التحقق
+
+```powershell
+npm run typecheck
+npm run build
+```
+
+تحتاج الوظائف المتصلة بـ Supabase وGemini وStorage وStripe إلى أسرار وخدمات مهيأة؛ إعداد المشروع وحده لا ينشئ بنية Supabase أو سياسات التخزين تلقائياً.

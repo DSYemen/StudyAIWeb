@@ -1,0 +1,173 @@
+import { NextResponse } from "next/server";
+import { Buffer } from "node:buffer";
+import pdfParse from "pdf-parse";
+import mammoth from "mammoth";
+import { GoogleGenAI } from "@google/genai";
+import { z } from "zod";
+import { generateEmbedding } from "@/lib/ai/embeddings";
+import { chunkPages } from "@/lib/curriculum/chunker";
+import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { enforceRateLimit } from "@/lib/rate-limit";
+
+export const runtime = "nodejs";
+export const maxDuration = 300;
+
+async function extractDocument(bytes: Uint8Array, path: string) {
+  if (path.toLowerCase().endsWith(".docx")) {
+    const result = await mammoth.extractRawText({ buffer: Buffer.from(bytes) });
+    if (result.messages.some((item) => item.type === "error")) throw new Error("تعذر استخراج نص DOCX بشكل كامل.");
+    return [{ pageNumber: null, text: result.value }];
+  }
+  const extractedPages: string[] = [];
+  await pdfParse(Buffer.from(bytes), {
+    pagerender: async (pageData: {
+      getTextContent: (options: { normalizeWhitespace: boolean; disableCombineTextItems: boolean }) =>
+        Promise<{ items: Array<{ str: string }> }>;
+    }) => {
+      const text = await pageData.getTextContent({ normalizeWhitespace: true, disableCombineTextItems: false });
+      const pageText = text.items.map((item) => item.str).join(" ");
+      extractedPages.push(pageText);
+      return pageText;
+    },
+  });
+  if (extractedPages.some((text) => !text.trim())) {
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey) throw new Error("يحتوي PDF على صفحات مصورة. اضبط GEMINI_API_KEY لتفعيل OCR.");
+    if (bytes.byteLength > 20 * 1024 * 1024) {
+      throw new Error("يتجاوز ملف PDF المصور حد OCR المباشر (20MB). قلل حجم الملف أو استخدم OCR مسبقاً.");
+    }
+    const ai = new GoogleGenAI({ apiKey });
+    const response = await ai.models.generateContent({
+      model: "gemini-2.5-flash",
+      contents: [{
+        parts: [
+          { text: `استخرج النص العربي وكل المعادلات من هذا الكتاب بدقة. لا تضف معلومات غير موجودة. حافظ على المعادلات بصيغة LaTeX. أخرج كل صفحة بالتنسيق الحرفي <<<PAGE:رقم الصفحة>>> ثم نص الصفحة، وابدأ الصفحة الأولى بالرقم 1. يجب تضمين كل الصفحات حتى الخالية، واكتب <<<PAGE:رقم>>> على سطر مستقل.` },
+          { inlineData: { mimeType: "application/pdf", data: Buffer.from(bytes).toString("base64") } },
+        ],
+      }],
+    });
+    const ocrText = response.text ?? "";
+    const ocrPages = Array.from(ocrText.matchAll(/<<<PAGE:(\d+)>>>\s*([\s\S]*?)(?=<<<PAGE:\d+>>>|$)/g))
+      .map((match) => ({ pageNumber: Number(match[1]), text: match[2].trim() }));
+    if (!ocrPages.length) throw new Error("تعذر تقسيم نتيجة OCR إلى صفحات؛ أوقفنا المعالجة لتجنب فقدان مصادر الصفحات.");
+    return ocrPages.map((page) => {
+      const nativeText = extractedPages[page.pageNumber - 1]?.trim();
+      return { ...page, text: nativeText || page.text };
+    });
+  }
+  return extractedPages.map((text, index) => ({ pageNumber: index + 1, text }));
+}
+
+async function mapWithConcurrency<T, R>(items: T[], concurrency: number, mapper: (item: T, index: number) => Promise<R>) {
+  const results: R[] = new Array(items.length);
+  let nextIndex = 0;
+  async function worker() {
+    while (nextIndex < items.length) {
+      const index = nextIndex++;
+      results[index] = await mapper(items[index], index);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, () => worker()));
+  return results;
+}
+
+export async function POST(request: Request) {
+  let supabase: Awaited<ReturnType<typeof createSupabaseServerClient>> | undefined;
+  let claimedJobId: string | undefined;
+  try {
+    supabase = await createSupabaseServerClient();
+    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    if (authError || !user) return NextResponse.json({ error: "يلزم تسجيل الدخول." }, { status: 401 });
+    const { data: profile } = await supabase.from("profiles").select("role,status").eq("id", user.id).single();
+    if (!profile || profile.status !== "active" || !["editor", "admin", "super_admin"].includes(profile.role)) {
+      return NextResponse.json({ error: "ليست لديك صلاحية معالجة المناهج." }, { status: 403 });
+    }
+    await enforceRateLimit(user.id, "book-process", 3, "1 h");
+    const body = z.object({ jobId: z.string().uuid() }).parse(await request.json());
+    const { data: job } = await supabase.from("curriculum_ingestion_jobs")
+      .select("id,book_id,source_file_path,status").eq("id", body.jobId).single();
+    if (!job) return NextResponse.json({ error: "مهمة المعالجة غير موجودة." }, { status: 404 });
+    const { data: claimed } = await supabase.from("curriculum_ingestion_jobs").update({
+      status: "extracting", started_at: new Date().toISOString(), error_message: null, processed_chunks: 0,
+    }).eq("id", job.id).in("status", ["queued", "failed"]).select("id").maybeSingle();
+    if (!claimed) return NextResponse.json({ error: "المهمة قيد التنفيذ بالفعل أو أُنجزت." }, { status: 409 });
+    claimedJobId = job.id;
+
+    const { data: file, error: storageError } = await supabase.storage.from("curriculum-pdfs").download(job.source_file_path);
+    if (storageError || !file) throw new Error(`تعذر تنزيل الملف المصدر: ${storageError?.message ?? "الملف غير موجود."}`);
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const pages = await extractDocument(bytes, job.source_file_path);
+    const chunks = chunkPages(pages);
+    if (!chunks.length) throw new Error("لم يُعثر على نص قابل للاستخراج. قد يحتاج الملف المصور إلى OCR.");
+    const { error: updateExtract } = await supabase.from("curriculum_ingestion_jobs")
+      .update({ status: "chunking", total_chunks: chunks.length }).eq("id", job.id);
+    if (updateExtract) throw new Error(`تعذر تحديث حالة المهمة: ${updateExtract.message}`);
+
+    const { data: book, error: bookError } = await supabase.from("books")
+      .select("id,name,grade_id,semester_id").eq("id", job.book_id).single();
+    if (bookError || !book) throw new Error("تعذر قراءة سياق الكتاب.");
+    const { data: grade, error: gradeError } = await supabase.from("grades")
+      .select("country_id").eq("id", book.grade_id).single();
+    if (gradeError || !grade?.country_id) throw new Error("لم يتم العثور على دولة مرتبطة بصف الكتاب.");
+    const countryId = grade.country_id;
+
+    const { error: updateEmbedding } = await supabase.from("curriculum_ingestion_jobs")
+      .update({ status: "embedding" }).eq("id", job.id);
+    if (updateEmbedding) throw new Error(`تعذر تحديث حالة المهمة: ${updateEmbedding.message}`);
+
+    const rootNodeId = `ing_${job.id.replace(/-/g, "")}_root`;
+    const { error: rootError } = await supabase.from("nodes").upsert({
+      id: rootNodeId, book_id: book.id, country_id: countryId, grade_id: book.grade_id,
+      semester_id: book.semester_id, type: "book", title: book.name, content: null,
+      page_number: null, order_index: 0, parent_id: null,
+      path: `/${book.id}/ingest/${job.id}`, version: 1, token_count: 0,
+      metadata: { ingestion_job_id: job.id, source_file_path: job.source_file_path, ingestion_root: true },
+      embedding: null, is_published: false,
+    }, { onConflict: "id" });
+    if (rootError) throw new Error(`تعذر إنشاء جذر شجرة الكتاب: ${rootError.message}`);
+
+    let completed = 0;
+    for (let offset = 0; offset < chunks.length; offset += 50) {
+      const batch = chunks.slice(offset, offset + 50);
+      const rows = await mapWithConcurrency(batch, 5, async (chunk, index) => {
+        const absoluteIndex = offset + index;
+        const embedding = await generateEmbedding(`${chunk.title}\n\n${chunk.content}`, "RETRIEVAL_DOCUMENT");
+        return {
+          id: `ing_${job.id.replace(/-/g, "")}_${absoluteIndex + 1}`,
+          book_id: book.id, country_id: countryId, grade_id: book.grade_id,
+          semester_id: book.semester_id, type: "section", title: chunk.title,
+          content: chunk.content, page_number: chunk.pageNumber, order_index: absoluteIndex,
+          parent_id: rootNodeId, path: `/${book.id}/ingest/${job.id}/c${absoluteIndex + 1}`,
+          version: 1, token_count: chunk.content.split(/\s+/).length,
+          metadata: { ingestion_job_id: job.id, source_file_path: job.source_file_path, chunk_index: absoluteIndex },
+          embedding, is_published: false,
+        };
+      });
+      const { error: insertError } = await supabase.from("nodes").upsert(rows, { onConflict: "id" });
+      if (insertError) throw new Error(`تعذر حفظ دفعة المقاطع: ${insertError.message}`);
+      completed += rows.length;
+      const { error: progressError } = await supabase.from("curriculum_ingestion_jobs")
+        .update({ processed_chunks: completed }).eq("id", job.id);
+      if (progressError) throw new Error(`تعذر حفظ تقدم المعالجة: ${progressError.message}`);
+    }
+
+    const { error: completeError } = await supabase.from("curriculum_ingestion_jobs").update({
+      status: "completed", completed_at: new Date().toISOString(), total_chunks: chunks.length,
+      processed_chunks: completed,
+    }).eq("id", job.id);
+    if (completeError) throw new Error(`تعذر تسجيل اكتمال المهمة: ${completeError.message}`);
+    return NextResponse.json({ totalChunks: completed });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "حدث خطأ أثناء معالجة الكتاب.";
+    if (supabase && claimedJobId) {
+      const { error: updateError } = await supabase.from("curriculum_ingestion_jobs").update({
+        status: "failed", error_message: message.slice(0, 2000),
+      }).eq("id", claimedJobId);
+      if (updateError) console.error("Failed to persist ingestion error", updateError);
+    }
+    const status = error instanceof z.ZodError ? 400
+      : message.includes("Upstash") || message.includes("GEMINI_API_KEY") ? 503
+      : message.includes("تجاوز حد") ? 429 : message.includes("UUID") ? 400 : 500;
+    return NextResponse.json({ error: message }, { status });
+  }
+}
