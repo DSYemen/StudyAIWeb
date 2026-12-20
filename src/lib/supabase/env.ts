@@ -20,3 +20,11 @@ export function getSupabaseSecretKey() {
 export function isSupabaseConfigured() {
   return Boolean(getSupabaseUrl() && getSupabasePublishableKey());
 }
+
+export function getSupabaseEnvironmentStatus() {
+  return {
+    url: Boolean(getSupabaseUrl()),
+    publishableKey: Boolean(getSupabasePublishableKey()),
+    secretKey: Boolean(getSupabaseSecretKey()),
+  };
+}

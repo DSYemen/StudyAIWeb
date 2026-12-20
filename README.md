@@ -11,6 +11,21 @@
 - متغيرات `.env.example`؛ انسخها إلى `.env.local` واملأ القيم من إعدادات Supabase ومزود Gemini.
 
 يدعم التطبيق مفاتيح Supabase الجديدة `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` و`SUPABASE_SECRET_KEY` مع رجوع تلقائي للتوافق مع `NEXT_PUBLIC_SUPABASE_ANON_KEY` و`SUPABASE_SERVICE_ROLE_KEY`. استخدم عنوان المشروع في `NEXT_PUBLIC_SUPABASE_URL` ولا تضع مفاتيح النشر/الخدمة الحديثة في ملف يضاف إلى العميل.
+
+## متغيرات Vercel المطلوبة
+
+في إعدادات المشروع عبر Vercel > Settings > Environment Variables، أضف المتغيرات التالية للإنتاج والـ Preview والـ Development حسب الحاجة:
+
+- `NEXT_PUBLIC_SUPABASE_URL`
+- `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
+- `SUPABASE_SECRET_KEY`
+- `GEMINI_API_KEY` عند استخدام OCR والتضمينات
+- `UPSTASH_REDIS_REST_URL` و`UPSTASH_REDIS_REST_TOKEN` لتحديد معدل الطلبات
+- `STRIPE_SECRET_KEY` و`STRIPE_WEBHOOK_SECRET` عند تفعيل الدفع
+- `NEXT_PUBLIC_APP_URL` بصيغة `https://<project>.vercel.app`
+- `NEXT_PUBLIC_STUDENT_APP_URL` رابط تطبيق الطلاب إن وُجد
+
+بعد إضافة المتغيرات نفّذ Redeploy. يمكن فحص جاهزية بيئة الخادم بلا كشف أسرار عبر `/api/health`.
 - Upstash Redis REST مطلوب لتحديد معدل استدعاءات الرفع والمعالجة والبحث. تتوقف هذه العمليات برسالة واضحة إلى أن تتم تهيئته.
 
 نفّذ أيضاً `supabase/storage-policies.sql` في SQL Editor لإنشاء الـ buckets وسياسات Storage المناسبة.
