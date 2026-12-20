@@ -1085,5 +1085,79 @@ ON CONFLICT (id) DO UPDATE SET
     is_popular = EXCLUDED.is_popular;
 
 -- ============================================================================
--- END OF SCRIPT
+-- Initial schema, policies, and seed data
 -- ============================================================================
+
+-- Storage setup
+INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+VALUES
+    (
+        'curriculum-pdfs',
+        'curriculum-pdfs',
+        FALSE,
+        52428800,
+        ARRAY[
+            'application/pdf',
+            'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            'text/markdown'
+        ]
+    ),
+    (
+        'book-covers',
+        'book-covers',
+        TRUE,
+        10485760,
+        ARRAY['image/jpeg', 'image/png', 'image/webp']
+    )
+ON CONFLICT (id) DO UPDATE SET
+    public = EXCLUDED.public,
+    file_size_limit = EXCLUDED.file_size_limit,
+    allowed_mime_types = EXCLUDED.allowed_mime_types;
+
+DROP POLICY IF EXISTS "Curriculum editors manage curriculum PDFs" ON storage.objects;
+CREATE POLICY "Curriculum editors manage curriculum PDFs"
+    ON storage.objects
+    FOR ALL
+    TO authenticated
+    USING (
+        bucket_id = 'curriculum-pdfs'
+        AND public.is_curriculum_editor()
+    )
+    WITH CHECK (
+        bucket_id = 'curriculum-pdfs'
+        AND public.is_curriculum_editor()
+    );
+
+DROP POLICY IF EXISTS "Public read book covers" ON storage.objects;
+CREATE POLICY "Public read book covers"
+    ON storage.objects
+    FOR SELECT
+    TO public
+    USING (bucket_id = 'book-covers');
+
+DROP POLICY IF EXISTS "Curriculum editors manage book covers" ON storage.objects;
+CREATE POLICY "Curriculum editors manage book covers"
+    ON storage.objects
+    FOR ALL
+    TO authenticated
+    USING (
+        bucket_id = 'book-covers'
+        AND public.is_curriculum_editor()
+    )
+    WITH CHECK (
+        bucket_id = 'book-covers'
+        AND public.is_curriculum_editor()
+    );
+
+CREATE TABLE IF NOT EXISTS public.app_schema_migrations (
+    version TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+ALTER TABLE public.app_schema_migrations ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.app_schema_migrations FROM anon, authenticated;
+
+INSERT INTO public.app_schema_migrations (version, name)
+VALUES ('20261220233000', 'initial_setup')
+ON CONFLICT (version) DO NOTHING;

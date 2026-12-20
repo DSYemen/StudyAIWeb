@@ -1,6 +1,6 @@
 # الدليل المعماري لبناء بوابة الإدارة الويب (Web Admin Portal) المتوافقة مع Supabase وتطبيق الأندرويد
 
-يوضح هذا الدليل خطوة بخطوة كيفية تصميم وبناء **لوحة تحكم ويب احترافية** لإدارة المناهج الدراسية (حسب الدولة والصف والفصل الدراسي)، ومعالجة الكتب وتوليد متجهات البحث الدلالي (**pgvector Embeddings**)، وإدارة المستخدمين والاشتراكات والفواتير في **Supabase** بما يتوافق تماماً مع تطبيق الأندرويد **مساعد دراستي** وملف التأسيس [`supabase/curriculum_and_billing_seed.sql`](../supabase/curriculum_and_billing_seed.sql).
+يوضح هذا الدليل خطوة بخطوة كيفية تصميم وبناء **لوحة تحكم ويب احترافية** لإدارة المناهج الدراسية (حسب الدولة والصف والفصل الدراسي)، ومعالجة الكتب وتوليد متجهات البحث الدلالي (**pgvector Embeddings**)، وإدارة المستخدمين والاشتراكات والفواتير في **Supabase** بما يتوافق تماماً مع تطبيق الأندرويد **مساعد دراستي** وملف التأسيس [`supabase/setup.sql`](./supabase/setup.sql).
 
 ---
 
@@ -20,7 +20,7 @@
 
 ## 2. التوافق المباشر مع تطبيق الأندرويد
 
-صُمِّمت الجداول والدوال في [`supabase/curriculum_and_billing_seed.sql`](../supabase/curriculum_and_billing_seed.sql) لتتطابق مع استعلامات تطبيق الأندرويد في `SupabaseClient.kt` ومستودع `SupabaseSyncRepository.kt`:
+صُمِّمت الجداول والدوال في [`supabase/setup.sql`](./supabase/setup.sql) لتتطابق مع استعلامات تطبيق الأندرويد في `SupabaseClient.kt` ومستودع `SupabaseSyncRepository.kt`:
 
 1. **مزامنة المناهج التلقائية واليدوية (Supabase → RoomDB):**
    - يقرأ تطبيق الأندرويد الجداول: `countries`, `grades`, `books`, `units`, `lessons`, `nodes`, `question_bank_items`, `study_materials`.
@@ -37,12 +37,9 @@
 ## 3. تهيئة Supabase قبل بناء لوحة الويب
 
 1. **تنفيذ ملف SQL:**
-   - افتح **Supabase Dashboard → SQL Editor**، الصق محتوى [`supabase/curriculum_and_billing_seed.sql`](../supabase/curriculum_and_billing_seed.sql) وشغّله.
-   - سيتولى السكربت تفعيل إضافات `vector` و `pg_trgm` و `pgcrypto`، وإنشاء الجداول، الفهارس (بما فيها HNSW)، دوال الـ RPC، سياسات RLS، والبيانات الأولية.
-2. **إنشاء حاوية التخزين (Storage Bucket):**
-   - أنشئ Bucket خاص (Private) باسم `curriculum-pdfs` لحفظ ملفات الكتب PDF والملفات المصدرية، وبوكت عام للقراءة فقط باسم `book-covers` لأغلفة الكتب.
-   - أضف سياسة Storage تسمح بالرفع والحذف فقط للمستخدمين الذين يحققون `public.is_curriculum_editor()`.
-3. **تعيين أول حساب مشرف (`super_admin`):**
+   - افتح **Supabase Dashboard → SQL Editor**، الصق محتوى [`supabase/setup.sql`](./supabase/setup.sql) وشغّله مرة واحدة عند إنشاء مشروع جديد.
+   - سيتولى السكربت تفعيل الإضافات، وإنشاء الجداول والفهارس ودوال RPC وسياسات RLS، وإعداد Storage وإضافة البيانات الأولية.
+2. **تعيين أول حساب مشرف (`super_admin`):**
    - سجّل حسابك أولاً عبر واجهة Auth، ثم نفّذ في SQL Editor:
      ```sql
      UPDATE public.profiles

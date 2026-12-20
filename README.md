@@ -6,8 +6,7 @@
 
 - Node.js 24.1 أو أحدث، وفق شرط package.json.
 - Next.js 16.3 أو أحدث (المشروع مضبوط على 16.5.3) وReact 19.3.
-- مشروع Supabase مع تطبيق ملف `curriculum_and_billing_seed.sql` الموجود في جذر هذا المشروع من SQL Editor.
-- Storage buckets: `curriculum-pdfs` خاص و`book-covers` عام، مع سياسات رفع/قراءة خاصة بالمحررين وفق الدليل.
+- مشروع Supabase مع تطبيق الملف الموحد [`supabase/setup.sql`](./supabase/setup.sql) من SQL Editor. يحتوي الجداول والسياسات وبيانات البداية وإعداد Storage.
 - متغيرات `.env.example`؛ انسخها إلى `.env.local` واملأ القيم من إعدادات Supabase ومزود Gemini.
 - صفحة `/curriculum-import` لاستيراد Markdown حسب الدولة والصف والفصل والكتاب، مع حفظ المقاطع كمسودات للمراجعة قبل إتاحتها لتطبيق Android.
 
@@ -30,8 +29,7 @@
 بعد إضافة المتغيرات نفّذ Redeploy. يمكن فحص جاهزية بيئة الخادم بلا كشف أسرار عبر `/api/health`؛ حالة غياب توقيع webhook لا تمنع تشغيل الموقع، لكنها تعني أن أحداث الدفع لن تُعالج وأن تفعيل الاشتراك لن يتزامن تلقائياً.
 - Upstash Redis REST مطلوب لتحديد معدل استدعاءات الرفع والمعالجة والبحث. تتوقف هذه العمليات برسالة واضحة إلى أن تتم تهيئته.
 
-نفّذ أيضاً `supabase/storage-policies.sql` في SQL Editor لإنشاء الـ buckets وسياسات Storage المناسبة.
-للمشاريع الموجودة، نفّذ `supabase/markdown-import.sql` مرة واحدة لإضافة الفصل إلى مهام الاستيراد والسماح بملفات Markdown في bucket.
+لتأسيس مشروع جديد، شغّل [`supabase/setup.sql`](./supabase/setup.sql) مرة واحدة. للمشاريع الموجودة التي شغّلت السكربتات القديمة، شغّل migration Markdown مرة واحدة من مجلد [`supabase/migrations`](./supabase/migrations). أضف أي تغييرات SQL مستقبلية كملفات migrations جديدة، ولا تعِد تشغيل ملف التأسيس على قاعدة الإنتاج.
 
 أنشئ حساب المشرف في Supabase Auth أولاً، ثم رقِّ الحساب من SQL Editor:
 
