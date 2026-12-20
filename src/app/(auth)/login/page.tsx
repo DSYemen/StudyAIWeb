@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { GraduationCap } from "lucide-react";
 import { getStaffProfile } from "@/lib/auth";
 import { LoginForm } from "@/components/login-form";
+import { isSupabaseConfigured } from "@/lib/supabase/env";
 
 export const dynamic = "force-dynamic";
 
@@ -12,7 +13,7 @@ export default async function LoginPage({
 }) {
   if (await getStaffProfile()) redirect("/dashboard");
   const { error } = await searchParams;
-  const configured = Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY);
+  const configured = isSupabaseConfigured();
   return (
     <main className="login-screen">
       <section className="login-card">

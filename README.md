@@ -9,6 +9,8 @@
 - مشروع Supabase مع تطبيق ملف `curriculum_and_billing_seed.sql` الموجود في جذر هذا المشروع من SQL Editor.
 - Storage buckets: `curriculum-pdfs` خاص و`book-covers` عام، مع سياسات رفع/قراءة خاصة بالمحررين وفق الدليل.
 - متغيرات `.env.example`؛ انسخها إلى `.env.local` واملأ القيم من إعدادات Supabase ومزود Gemini.
+
+يدعم التطبيق مفاتيح Supabase الجديدة `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` و`SUPABASE_SECRET_KEY` مع رجوع تلقائي للتوافق مع `NEXT_PUBLIC_SUPABASE_ANON_KEY` و`SUPABASE_SERVICE_ROLE_KEY`. استخدم عنوان المشروع في `NEXT_PUBLIC_SUPABASE_URL` ولا تضع مفاتيح النشر/الخدمة الحديثة في ملف يضاف إلى العميل.
 - Upstash Redis REST مطلوب لتحديد معدل استدعاءات الرفع والمعالجة والبحث. تتوقف هذه العمليات برسالة واضحة إلى أن تتم تهيئته.
 
 نفّذ أيضاً `supabase/storage-policies.sql` في SQL Editor لإنشاء الـ buckets وسياسات Storage المناسبة.
@@ -39,7 +41,7 @@ npm run dev
 
 ## متغيرات الخادم
 
-`SUPABASE_SERVICE_ROLE_KEY` و`GEMINI_API_KEY` وبيانات Stripe وUpstash لا تستخدم بادئة `NEXT_PUBLIC_` ولا تُرسل إلى المتصفح. لا يعمل Checkout وWebhook إلا بعد ضبط أسرار Stripe. واجهة `POST /api/billing/checkout` تتطلب جلسة مستخدم Supabase أو Bearer token، ومعها `Idempotency-Key` بصيغة UUID و`{ "planId": "plan_pro_monthly" }`. تُمرّر `user_id` و`plan_id` إلى Metadata الاشتراك لتسوية Webhook. عيّن `NEXT_PUBLIC_STUDENT_APP_URL` لتحديد رابط العودة إلى تطبيق الطلاب.
+`SUPABASE_SECRET_KEY` (أو اسم التوافق القديم `SUPABASE_SERVICE_ROLE_KEY`) و`GEMINI_API_KEY` وبيانات Stripe وUpstash لا تستخدم بادئة `NEXT_PUBLIC_` ولا تُرسل إلى المتصفح. لا يعمل Checkout وWebhook إلا بعد ضبط أسرار Stripe. واجهة `POST /api/billing/checkout` تتطلب جلسة مستخدم Supabase أو Bearer token، ومعها `Idempotency-Key` بصيغة UUID و`{ "planId": "plan_pro_monthly" }`. تُمرّر `user_id` و`plan_id` إلى Metadata الاشتراك لتسوية Webhook. عيّن `NEXT_PUBLIC_STUDENT_APP_URL` لتحديد رابط العودة إلى تطبيق الطلاب.
 
 ## التحقق
 

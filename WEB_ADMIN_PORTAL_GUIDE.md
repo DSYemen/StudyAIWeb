@@ -158,7 +158,7 @@ export async function generateCurriculumEmbedding(title: string, content: string
 
 ## 7. قائمة التحقق الأمنية (Security Checklist)
 
-- [ ] **لا تكشف أبداً** `SUPABASE_SERVICE_ROLE_KEY` أو `GEMINI_API_KEY` أو مفاتيح بوابات الدفع في كود المتصفح (`NEXT_PUBLIC_*`).
+- [ ] **لا تكشف أبداً** `SUPABASE_SECRET_KEY` أو `SUPABASE_SERVICE_ROLE_KEY` أو `GEMINI_API_KEY` أو مفاتيح بوابات الدفع في كود المتصفح (`NEXT_PUBLIC_*`).
 - [ ] **فعّل RLS دائماً** على كل جدول جديد؛ السياسات الموجودة في ملف SQL تطبّق مبدأ **Zero-Trust**.
 - [ ] **تحقق من الجلسة في الخادم** عبر `supabase.auth.getUser()` وليس `getSession()` وحدها داخل Server Actions و API Routes.
 - [ ] **قيّد حجم الملفات ونوعها** عند الرفع (مثلاً PDF/DOCX فقط وبحد أقصى 50MB) وتحقق من MIME Type في الخادم.
