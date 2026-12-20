@@ -9,5 +9,12 @@ export function GET() {
   return NextResponse.json({
     status: supabase.url && supabase.publishableKey ? "ready" : "misconfigured",
     supabase,
+    stripe: {
+      apiKey: Boolean(process.env.STRIPE_SECRET_KEY),
+      webhookSigningSecret: Boolean(process.env.STRIPE_WEBHOOK_SECRET),
+      webhookNote: process.env.STRIPE_WEBHOOK_SECRET
+        ? undefined
+        : "Webhook event processing is disabled until a test-mode signing secret is configured.",
+    },
   });
 }

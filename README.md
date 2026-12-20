@@ -21,11 +21,12 @@
 - `SUPABASE_SECRET_KEY`
 - `GEMINI_API_KEY` عند استخدام OCR والتضمينات
 - `UPSTASH_REDIS_REST_URL` و`UPSTASH_REDIS_REST_TOKEN` لتحديد معدل الطلبات
-- `STRIPE_SECRET_KEY` و`STRIPE_WEBHOOK_SECRET` عند تفعيل الدفع
+- `STRIPE_SECRET_KEY` عند تفعيل Checkout. `STRIPE_WEBHOOK_SECRET` اختياري أثناء إعداد Sandbox، لكنه مطلوب لتلقي ومعالجة أحداث Stripe وتحديث الاشتراك تلقائياً؛ أنشئ Webhook في Test mode ثم أضف signing secret الخاص به قبل اختبار دورة الدفع كاملة.
 - `NEXT_PUBLIC_APP_URL` بصيغة `https://<project>.vercel.app`
-- `NEXT_PUBLIC_STUDENT_APP_URL` رابط تطبيق الطلاب إن وُجد
 
-بعد إضافة المتغيرات نفّذ Redeploy. يمكن فحص جاهزية بيئة الخادم بلا كشف أسرار عبر `/api/health`.
+لا يحتاج تطبيق الموبايل إلى `NEXT_PUBLIC_STUDENT_APP_URL`. بعد الدفع أو الإلغاء، تعرض صفحة العودة تعليمات للمستخدم لإغلاق المتصفح والعودة إلى التطبيق. إذا أُضيف لاحقاً رابط ويب أو deep link مدعوم، يمكن إعداد `NEXT_PUBLIC_STUDENT_APP_URL` اختيارياً.
+
+بعد إضافة المتغيرات نفّذ Redeploy. يمكن فحص جاهزية بيئة الخادم بلا كشف أسرار عبر `/api/health`؛ حالة غياب توقيع webhook لا تمنع تشغيل الموقع، لكنها تعني أن أحداث الدفع لن تُعالج وأن تفعيل الاشتراك لن يتزامن تلقائياً.
 - Upstash Redis REST مطلوب لتحديد معدل استدعاءات الرفع والمعالجة والبحث. تتوقف هذه العمليات برسالة واضحة إلى أن تتم تهيئته.
 
 نفّذ أيضاً `supabase/storage-policies.sql` في SQL Editor لإنشاء الـ buckets وسياسات Storage المناسبة.
@@ -56,7 +57,7 @@ npm run dev
 
 ## متغيرات الخادم
 
-`SUPABASE_SECRET_KEY` (أو اسم التوافق القديم `SUPABASE_SERVICE_ROLE_KEY`) و`GEMINI_API_KEY` وبيانات Stripe وUpstash لا تستخدم بادئة `NEXT_PUBLIC_` ولا تُرسل إلى المتصفح. لا يعمل Checkout وWebhook إلا بعد ضبط أسرار Stripe. واجهة `POST /api/billing/checkout` تتطلب جلسة مستخدم Supabase أو Bearer token، ومعها `Idempotency-Key` بصيغة UUID و`{ "planId": "plan_pro_monthly" }`. تُمرّر `user_id` و`plan_id` إلى Metadata الاشتراك لتسوية Webhook. عيّن `NEXT_PUBLIC_STUDENT_APP_URL` لتحديد رابط العودة إلى تطبيق الطلاب.
+`SUPABASE_SECRET_KEY` (أو اسم التوافق القديم `SUPABASE_SERVICE_ROLE_KEY`) و`GEMINI_API_KEY` وبيانات Stripe وUpstash لا تستخدم بادئة `NEXT_PUBLIC_` ولا تُرسل إلى المتصفح. يتطلب Checkout مفتاح `STRIPE_SECRET_KEY`، بينما يتطلب تفعيل الاشتراك وتسجيل الفواتير عبر Webhook كلاً من مفتاح Stripe وسر توقيع Webhook. واجهة `POST /api/billing/checkout` تتطلب جلسة مستخدم Supabase أو Bearer token، ومعها `Idempotency-Key` بصيغة UUID و`{ "planId": "plan_pro_monthly" }`. تُمرّر `user_id` و`plan_id` إلى Metadata الاشتراك لتسوية Webhook. لا يحتاج تطبيق الموبايل إلى رابط عودة ويب.
 
 ## التحقق
 
