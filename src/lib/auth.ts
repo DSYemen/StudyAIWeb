@@ -35,6 +35,7 @@ export async function getStaffProfile() {
   if (!isSupabaseConfigured()) return null;
   const supabase = await createSupabaseServerClient();
   const { data: { user }, error: authError } = await supabase.auth.getUser();
+  if (authError?.name === "AuthSessionMissingError") return null;
   if (authError) throw new Error(`تعذر التحقق من جلسة الدخول: ${authError.message}`);
   if (!user) return null;
   const { data, error } = await supabase
