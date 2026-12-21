@@ -27,7 +27,7 @@ export async function POST(request: Request) {
     if (!profile || profile.status !== "active" || !["editor", "admin", "super_admin"].includes(profile.role)) {
       return NextResponse.json({ error: "ليست لديك صلاحية رفع المناهج." }, { status: 403 });
     }
-    await enforceRateLimit(user.id, "book-upload", 5, "1 h");
+    await enforceRateLimit(user.id, "book-upload", 50, "1 h");
 
     const form = await request.formData();
     const file = form.get("file");

@@ -4,7 +4,7 @@ import pdfParse from "pdf-parse";
 import mammoth from "mammoth";
 import { GoogleGenAI } from "@google/genai";
 import { z } from "zod";
-import { generateEmbedding } from "@/lib/ai/embeddings";
+import { generateEmbeddings } from "@/lib/ai/embeddings";
 import { chunkPages, parseMarkdownFrontmatter } from "@/lib/curriculum/chunker";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { enforceRateLimit } from "@/lib/rate-limit";
@@ -68,19 +68,6 @@ async function extractDocument(bytes: Uint8Array, path: string) {
   return extractedPages.map((text, index) => ({ pageNumber: index + 1, text }));
 }
 
-async function mapWithConcurrency<T, R>(items: T[], concurrency: number, mapper: (item: T, index: number) => Promise<R>) {
-  const results: R[] = new Array(items.length);
-  let nextIndex = 0;
-  async function worker() {
-    while (nextIndex < items.length) {
-      const index = nextIndex++;
-      results[index] = await mapper(items[index], index);
-    }
-  }
-  await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, () => worker()));
-  return results;
-}
-
 export async function POST(request: Request) {
   let supabase: Awaited<ReturnType<typeof createSupabaseServerClient>> | undefined;
   let claimedJobId: string | undefined;
@@ -92,15 +79,16 @@ export async function POST(request: Request) {
     if (!profile || profile.status !== "active" || !["editor", "admin", "super_admin"].includes(profile.role)) {
       return NextResponse.json({ error: "ليست لديك صلاحية معالجة المناهج." }, { status: 403 });
     }
-    await enforceRateLimit(user.id, "book-process", 3, "1 h");
+    await enforceRateLimit(user.id, "book-process", 100, "1 h");
     const body = z.object({ jobId: z.string().uuid() }).parse(await request.json());
     const { data: job, error: jobLookupError } = await supabase.from("curriculum_ingestion_jobs")
-      .select("id,book_id,semester_id,source_file_path,status").eq("id", body.jobId).single();
+      .select("id,book_id,semester_id,source_file_path,status,processed_chunks,started_at").eq("id", body.jobId).single();
     if (jobLookupError) throw new Error(`تعذر قراءة مهمة الاستيراد: ${jobLookupError.message}`);
     if (!job) return NextResponse.json({ error: "مهمة المعالجة غير موجودة." }, { status: 404 });
     const { data: claimed } = await supabase.from("curriculum_ingestion_jobs").update({
-      status: "extracting", started_at: new Date().toISOString(), error_message: null, processed_chunks: 0,
-    }).eq("id", job.id).in("status", ["queued", "failed"]).select("id").maybeSingle();
+      status: "extracting", started_at: job.status === "queued" ? new Date().toISOString() : job.started_at,
+      error_message: null,
+    }).eq("id", job.id).in("status", ["queued", "failed", "extracting", "chunking", "embedding"]).select("id").maybeSingle();
     if (!claimed) return NextResponse.json({ error: "المهمة قيد التنفيذ بالفعل أو أُنجزت." }, { status: 409 });
     claimedJobId = job.id;
 
@@ -143,12 +131,17 @@ export async function POST(request: Request) {
     }, { onConflict: "id" });
     if (rootError) throw new Error(`تعذر إنشاء جذر شجرة الكتاب: ${rootError.message}`);
 
-    let completed = 0;
-    for (let offset = 0; offset < chunks.length; offset += 50) {
-      const batch = chunks.slice(offset, offset + 50);
-      const rows = await mapWithConcurrency(batch, 5, async (chunk, index) => {
+    let completed = Math.min(job.status === "queued" ? 0 : (job.processed_chunks ?? 0), chunks.length);
+    const batchLimit = 40;
+    const startOffset = completed;
+    for (let offset = startOffset; offset < Math.min(chunks.length, startOffset + batchLimit); offset += 20) {
+      const batch = chunks.slice(offset, Math.min(offset + 20, chunks.length));
+      const embeddings = await generateEmbeddings(
+        batch.map((chunk) => `${chunk.title}\n\n${chunk.content}`),
+        "RETRIEVAL_DOCUMENT",
+      );
+      const rows = batch.map((chunk, index) => {
         const absoluteIndex = offset + index;
-        const embedding = await generateEmbedding(`${chunk.title}\n\n${chunk.content}`, "RETRIEVAL_DOCUMENT");
         return {
           id: `ing_${job.id.replace(/-/g, "")}_${absoluteIndex + 1}`,
           book_id: book.id, country_id: countryId, grade_id: book.grade_id,
@@ -163,7 +156,7 @@ export async function POST(request: Request) {
             chunk_index: absoluteIndex,
             heading_level: chunk.headingLevel,
           },
-          embedding, is_published: false,
+          embedding: embeddings[index], is_published: false,
         };
       });
       const { error: insertError } = await supabase.from("nodes").upsert(rows, { onConflict: "id" });
@@ -174,12 +167,23 @@ export async function POST(request: Request) {
       if (progressError) throw new Error(`تعذر حفظ تقدم المعالجة: ${progressError.message}`);
     }
 
+    if (completed < chunks.length) {
+      await supabase.from("curriculum_ingestion_jobs").update({
+        status: "embedding", processed_chunks: completed, total_chunks: chunks.length,
+      }).eq("id", job.id);
+      return NextResponse.json({
+        totalChunks: chunks.length,
+        processedChunks: completed,
+        continueProcessing: true,
+      });
+    }
+
     const { error: completeError } = await supabase.from("curriculum_ingestion_jobs").update({
       status: "completed", completed_at: new Date().toISOString(), total_chunks: chunks.length,
       processed_chunks: completed,
     }).eq("id", job.id);
     if (completeError) throw new Error(`تعذر تسجيل اكتمال المهمة: ${completeError.message}`);
-    return NextResponse.json({ totalChunks: completed });
+    return NextResponse.json({ totalChunks: completed, processedChunks: completed, continueProcessing: false });
   } catch (error) {
     const message = error instanceof Error ? error.message : "حدث خطأ أثناء معالجة الكتاب.";
     if (supabase && claimedJobId) {

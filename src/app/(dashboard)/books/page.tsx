@@ -1,16 +1,16 @@
-import Link from "next/link";
-import { ArrowUpLeft, FileUp } from "lucide-react";
-import { DataTable, DataError, StatusPill } from "@/components/data-table";
-import { MutationForm, RecordAction } from "@/components/mutation-form";
+import { DataError } from "@/components/data-table";
+import { MutationForm } from "@/components/mutation-form";
 import { PageHeading } from "@/components/page-heading";
 import { requireStaff } from "@/lib/auth";
+import { BooksBulkActions } from "@/components/books-bulk-actions";
 
 export default async function BooksPage() {
   const { supabase, profile } = await requireStaff();
-  const [booksResult, gradesResult, semestersResult] = await Promise.all([
+  const [booksResult, gradesResult, semestersResult, jobsResult] = await Promise.all([
     supabase.from("books").select("id,grade_id,semester_id,name,subject_code,academic_year,version,is_published").order("name"),
     supabase.from("grades").select("id,name").order("sort_order"),
     supabase.from("semesters").select("id,name,grade_id").order("sort_order"),
+    supabase.from("curriculum_ingestion_jobs").select("id,book_id,status,total_chunks,processed_chunks,error_message,created_at").order("created_at", { ascending: false }).limit(500),
   ]);
   const books = booksResult.data ?? [];
   const grades = gradesResult.data ?? [];
@@ -23,20 +23,13 @@ export default async function BooksPage() {
     {(booksResult.error || gradesResult.error || semestersResult.error) && <div style={{ marginBottom: 16 }}><DataError /></div>}
     <div className="content-grid">
       <section className="card">
-        <div className="toolbar">
-          <div><h2 className="card-title">قائمة الكتب ({books.length})</h2><p className="card-description">تحديث النسخة عند النشر يُعلم تطبيق Android بتغييرات المنهج.</p></div>
-        </div>
-        <DataTable rows={books} columns={[
-          { key: "name", label: "اسم الكتاب", render: (book) => <div><strong>{book.name}</strong><div className="row-meta">{book.subject_code || "—"} · {book.academic_year || "—"}</div></div> },
-          { key: "grade_id", label: "الصف", render: (book) => gradeNames[book.grade_id] ?? book.grade_id },
-          { key: "semester_id", label: "الفصل", render: (book) => book.semester_id ? semesterNames[book.semester_id] ?? book.semester_id : "—" },
-          { key: "version", label: "الإصدار" },
-          { key: "is_published", label: "النشر", render: (book) => <StatusPill value={book.is_published ? "published" : "draft"} /> },
-          { key: "actions", label: "إجراءات", render: (book) => <div style={{ display: "flex", gap: 7 }}>
-            <Link href={`/books/${encodeURIComponent(book.id)}/ingest`} className="button secondary small"><FileUp size={13} />معالجة</Link>
-            {profile.role !== "editor" && <RecordAction action="toggleBookPublication" data={{ book_id: book.id, is_published: !book.is_published }} label={book.is_published ? "إلغاء النشر" : "نشر"} confirmMessage={book.is_published ? "سيُخفى هذا الكتاب عن التطبيق. متابعة؟" : "سيُرفع إصدار الكتاب ويصبح متاحاً للتطبيق. لا تظهر إلا المقاطع المنشورة بعد مراجعتها. متابعة؟"} />}
-          </div> },
-        ]} />
+        <BooksBulkActions
+          books={books}
+          gradeNames={gradeNames}
+          semesterNames={semesterNames}
+          jobs={jobsResult.data ?? []}
+          canPublish={profile.role !== "editor"}
+        />
       </section>
       <MutationForm action="createBook" title="إضافة كتاب" fields={[
         { name: "id", label: "معرّف الكتاب", required: true, placeholder: "phy_12" },

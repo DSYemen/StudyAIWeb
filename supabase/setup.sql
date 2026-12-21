@@ -7,7 +7,7 @@
 --
 -- Features included:
 --   • Multi-country, Multi-grade, Multi-semester Curriculum Hierarchy
---   • pgvector (768-dim for Gemini `gemini-embedding-001` / `text-embedding-004`) + HNSW index
+--   • pgvector (1536-dim for Gemini `gemini-embedding-2`) + HNSW index
 --   • Hybrid Vector + Full-Text RPC (`match_curriculum_embeddings`)
 --   • Question Bank & Study Materials (compatible with Android DTOs)
 --   • User Profiles, RBAC Roles, Subscription Plans, Subscriptions & Invoices
@@ -151,8 +151,8 @@ CREATE TABLE IF NOT EXISTS public.nodes (
     version INTEGER NOT NULL DEFAULT 1,
     token_count INTEGER DEFAULT 0,
     metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
-    -- 768 dimensions matches Gemini text-embedding-004 / gemini-embedding-001 (Matryoshka 768)
-    embedding extensions.vector(768),
+    -- 1536 dimensions for Gemini gemini-embedding-2
+    embedding extensions.vector(1536),
     search_tsv TSVECTOR GENERATED ALWAYS AS (
         to_tsvector('arabic', COALESCE(title, '') || ' ' || COALESCE(content, ''))
     ) STORED,
@@ -216,7 +216,7 @@ CREATE TABLE IF NOT EXISTS public.question_bank_items (
     year TEXT NOT NULL DEFAULT '2024',
     is_ministerial BOOLEAN NOT NULL DEFAULT TRUE,
     difficulty TEXT NOT NULL DEFAULT 'medium' CHECK (difficulty IN ('easy', 'medium', 'hard')),
-    embedding extensions.vector(768),
+    embedding extensions.vector(1536),
     is_published BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -238,7 +238,7 @@ CREATE TABLE IF NOT EXISTS public.study_materials (
     country_id TEXT REFERENCES public.countries(id) ON DELETE SET NULL,
     grade_id TEXT REFERENCES public.grades(id) ON DELETE SET NULL,
     semester_id TEXT REFERENCES public.semesters(id) ON DELETE SET NULL,
-    embedding extensions.vector(768),
+    embedding extensions.vector(1536),
     is_published BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -464,7 +464,7 @@ CREATE TABLE IF NOT EXISTS public.curriculum_ingestion_jobs (
     status TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued', 'extracting', 'chunking', 'embedding', 'completed', 'failed')),
     total_chunks INTEGER NOT NULL DEFAULT 0,
     processed_chunks INTEGER NOT NULL DEFAULT 0,
-    embedding_model TEXT NOT NULL DEFAULT 'gemini-embedding-001',
+    embedding_model TEXT NOT NULL DEFAULT 'gemini-embedding-2',
     error_message TEXT,
     started_at TIMESTAMPTZ,
     completed_at TIMESTAMPTZ,
@@ -508,7 +508,7 @@ CREATE OR REPLACE FUNCTION public.match_curriculum_embeddings(
     grade_id TEXT DEFAULT NULL,
     match_count INTEGER DEFAULT 10,
     semester_id TEXT DEFAULT NULL,
-    query_embedding extensions.vector(768) DEFAULT NULL
+    query_embedding extensions.vector(1536) DEFAULT NULL
 )
 RETURNS TABLE (
     id TEXT,

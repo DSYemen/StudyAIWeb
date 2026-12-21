@@ -54,7 +54,7 @@ export function SearchTester({
   return <div className="content-grid">
     <section className="card">
       <h2 className="card-title">اختبر استرجاع المحتوى</h2>
-      <p className="card-description">يستخدم الاختبار Gemini Retrieval Query ثم يستدعي match_curriculum_embeddings بأبعاد 768.</p>
+      <p className="card-description">يستخدم الاختبار Gemini Retrieval Query ثم يستدعي match_curriculum_embeddings بأبعاد 1536.</p>
       <form onSubmit={search} style={{ marginTop: 16, display: "grid", gap: 12 }}>
         <div className="field"><label htmlFor="query">سؤال البحث</label><textarea id="query" value={query} onChange={(event) => setQuery(event.target.value)} required minLength={2} maxLength={1000} placeholder="مثال: كيف نحسب كمية التحرك؟" /></div>
         <div className="field"><label htmlFor="country">الدولة (اختياري)</label><select id="country" value={countryId} onChange={(event) => { setCountryId(event.target.value); setGradeId(""); setSemesterId(""); }}><option value="">كل الدول</option>{countries.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></div>

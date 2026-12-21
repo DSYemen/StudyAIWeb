@@ -58,6 +58,7 @@ const actions = z.discriminatedUnion("action", [
   z.object({ action: z.literal("createNode"), data: nodeSchema }),
   z.object({ action: z.literal("createQuestion"), data: questionSchema }),
   z.object({ action: z.literal("toggleBookPublication"), data: z.object({ book_id: shortId, is_published: z.boolean() }) }),
+  z.object({ action: z.literal("toggleBooksPublication"), data: z.object({ book_ids: z.array(shortId).min(1).max(500), is_published: z.boolean() }) }),
   z.object({ action: z.literal("toggleNodePublication"), data: z.object({ node_id: shortId, is_published: z.boolean() }) }),
   z.object({ action: z.literal("toggleQuestionPublication"), data: z.object({ question_id: shortId, is_published: z.boolean() }) }),
   z.object({ action: z.literal("updateUserAccess"), data: z.object({
@@ -137,6 +138,28 @@ export async function POST(request: Request) {
         }).eq("id", body.data.book_id).eq("version", book.version).select("id").maybeSingle();
         if (bookUpdateError) return NextResponse.json({ error: bookUpdateError.message }, { status: 400 });
         if (!updatedBook) return NextResponse.json({ error: "تغير الكتاب بالتزامن. أعد تحميل الصفحة وحاول مجدداً." }, { status: 409 });
+        result = { error: null };
+        break;
+      }
+      case "toggleBooksPublication": {
+        if (!["admin", "super_admin"].includes(actor.role)) {
+          return NextResponse.json({ error: "نشر الكتب متاح للمشرفين فقط." }, { status: 403 });
+        }
+        const uniqueIds = [...new Set(body.data.book_ids)];
+        const { data: books, error: booksError } = await supabase.from("books")
+          .select("id,version,is_published").in("id", uniqueIds);
+        if (booksError) return NextResponse.json({ error: booksError.message }, { status: 400 });
+        if (!books || books.length !== uniqueIds.length) {
+          return NextResponse.json({ error: "تضمن الاختيار كتاباً غير موجود. أعد تحميل الصفحة." }, { status: 404 });
+        }
+        for (const book of books) {
+          if (book.is_published === body.data.is_published) continue;
+          const { data: updatedBook, error: updateError } = await supabase.from("books").update({
+            is_published: body.data.is_published, version: book.version + 1,
+          }).eq("id", book.id).eq("version", book.version).select("id").maybeSingle();
+          if (updateError) return NextResponse.json({ error: updateError.message }, { status: 400 });
+          if (!updatedBook) return NextResponse.json({ error: "تغيرت بيانات أحد الكتب بالتزامن. أعد تحميل الصفحة وحاول مجدداً." }, { status: 409 });
+        }
         result = { error: null };
         break;
       }

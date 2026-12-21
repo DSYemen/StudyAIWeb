@@ -18,7 +18,7 @@ export function BookIngestion({
   markdownOnly?: boolean;
 }) {
   const router = useRouter();
-  const [file, setFile] = useState<File | null>(null);
+  const [files, setFiles] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -27,26 +27,30 @@ export function BookIngestion({
 
   async function upload(event: React.FormEvent) {
     event.preventDefault();
-    if (!file) return;
+    if (!files.length) return;
     setBusy(true);
     setError("");
     setMessage("");
     try {
-      const data = new FormData();
-      data.set("file", file);
-      data.set("bookId", bookId);
-      if (semesterId) data.set("semesterId", semesterId);
-      const response = await fetch("/api/admin/ingest-book", { method: "POST", body: data });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error ?? "تعذر رفع الكتاب.");
-      setMessage("تم رفع الملف وتسجيل مهمة المعالجة.");
-      setJobs((current) => [
-        { id: result.jobId, status: "queued", processed_chunks: 0, total_chunks: 0, error_message: null },
-        ...current.filter((job) => job.id !== result.jobId),
-      ]);
-      setFile(null);
+      let uploaded = 0;
+      for (const file of files) {
+        const data = new FormData();
+        data.set("file", file);
+        data.set("bookId", bookId);
+        if (semesterId) data.set("semesterId", semesterId);
+        const response = await fetch("/api/admin/ingest-book", { method: "POST", body: data });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error ?? `تعذر رفع الملف ${file.name}.`);
+        uploaded++;
+        setMessage(`تم رفع ${uploaded} من ${files.length} ملفاً، والملف الحالي قيد المعالجة.`);
+        setJobs((current) => [
+          { id: result.jobId, status: "queued", processed_chunks: 0, total_chunks: 0, error_message: null },
+          ...current.filter((job) => job.id !== result.jobId),
+        ]);
+        await process(result.jobId);
+      }
+      setFiles([]);
       router.refresh();
-      await process(result.jobId);
     } catch (uploadError) {
       setError(uploadError instanceof Error ? uploadError.message : "تعذر رفع الكتاب.");
     } finally {
@@ -58,15 +62,26 @@ export function BookIngestion({
     setBusy(true);
     setError("");
     try {
-      const response = await fetch("/api/admin/ingest-book/process", {
-        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jobId }),
-      });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error ?? "تعذرت معالجة الملف.");
+      let result: { totalChunks: number; processedChunks: number; continueProcessing: boolean; error?: string } = {
+        totalChunks: 0,
+        processedChunks: 0,
+        continueProcessing: true,
+      };
+      do {
+        const response = await fetch("/api/admin/ingest-book/process", {
+          method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jobId }),
+        });
+        result = await response.json();
+        if (!response.ok) throw new Error(result.error ?? "تعذرت معالجة الملف.");
+        setJobs((current) => current.map((job) => job.id === jobId
+          ? { ...job, status: result!.continueProcessing ? "embedding" : "completed", processed_chunks: result!.processedChunks, total_chunks: result!.totalChunks, error_message: null }
+          : job));
+        if (result.continueProcessing) {
+          setMessage(`جارٍ استكمال المعالجة: ${result.processedChunks} من ${result.totalChunks} مقطعاً.`);
+          await new Promise((resolve) => setTimeout(resolve, 300));
+        }
+      } while (result.continueProcessing);
       setMessage(`اكتملت المعالجة وإنشاء ${result.totalChunks} مقطعاً. راجع المحتوى قبل النشر.`);
-      setJobs((current) => current.map((job) => job.id === jobId
-        ? { ...job, status: "completed", processed_chunks: result.totalChunks, total_chunks: result.totalChunks, error_message: null }
-        : job));
       router.refresh();
     } catch (processError) {
       setError(processError instanceof Error ? processError.message : "تعذرت معالجة الملف.");
@@ -96,7 +111,7 @@ export function BookIngestion({
           onDrop={(event) => {
             event.preventDefault();
             setDragActive(false);
-            setFile(event.dataTransfer.files?.[0] ?? null);
+            setFiles(Array.from(event.dataTransfer.files ?? []).slice(0, 20));
           }}
         >
           <label htmlFor="book-file">ملف الكتاب</label>
@@ -105,11 +120,12 @@ export function BookIngestion({
             type="file"
             accept={markdownOnly ? ".md,.markdown,text/markdown,text/plain" : ".pdf,.docx,.md,.markdown,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/markdown,text/plain"}
             required
-            onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+            multiple
+            onChange={(event) => setFiles(Array.from(event.target.files ?? []).slice(0, 20))}
           />
         </div>
-        <button className="button" type="submit" disabled={!file || busy} style={{ marginTop: 14 }}>
-          <FileUp size={15} />{busy ? "جارٍ العمل..." : "رفع الملف وبدء المعالجة"}
+        <button className="button" type="submit" disabled={!files.length || busy} style={{ marginTop: 14 }}>
+          <FileUp size={15} />{busy ? "جارٍ العمل..." : `رفع ومعالجة ${files.length || ""} ملفاً`}
         </button>
       </form>
       {error && <p className="form-error" role="alert">{error}</p>}
@@ -130,6 +146,6 @@ export function BookIngestion({
         </div>
       )) : <div className="empty-state">لم تُسجل أي عمليات معالجة لهذا الكتاب.</div>}
     </section>
-    <div className="callout">النصوص تُقسّم إلى مقاطع متداخلة، ثم تُولّد لها تضمينات Gemini بدقة 768 بُعداً وتُحفظ في جدول nodes على دفعات.</div>
+    <div className="callout">النصوص تُقسّم إلى مقاطع متداخلة، ثم تُولّد لها تضمينات Gemini بدقة 1536 بُعداً وتُحفظ في جدول nodes على دفعات قابلة للاستئناف.</div>
   </div>;
 }
