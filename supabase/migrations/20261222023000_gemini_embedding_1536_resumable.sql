@@ -95,6 +95,6 @@ BEGIN
           AND (v_query = '' OR n.search_tsv @@ websearch_to_tsquery('arabic', v_query))
         ORDER BY similarity DESC, n.order_index ASC
         LIMIT v_limit;
-    END;
+    END IF;
 END;
 $$;
