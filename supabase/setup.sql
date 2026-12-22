@@ -1201,9 +1201,9 @@ ON CONFLICT (id) DO UPDATE SET
 
 DO $$
 DECLARE
-    table_name TEXT;
+    target_table_name TEXT;
 BEGIN
-    FOREACH table_name IN ARRAY ARRAY[
+    FOREACH target_table_name IN ARRAY ARRAY[
         'books','units','nodes','question_bank_sections',
         'question_bank_items','study_materials','profiles',
         'curriculum_ingestion_jobs'
@@ -1213,7 +1213,7 @@ BEGIN
             SELECT 1
             FROM information_schema.columns c
             WHERE c.table_schema = 'public'
-              AND c.table_name = table_name
+              AND c.table_name = target_table_name
               AND c.column_name = 'semester_id'
         ) THEN
             EXECUTE format(
@@ -1225,7 +1225,7 @@ BEGIN
                  END
                  FROM public.semesters s
                  WHERE t.semester_id = s.id',
-                table_name
+                target_table_name
             );
         END IF;
     END LOOP;
