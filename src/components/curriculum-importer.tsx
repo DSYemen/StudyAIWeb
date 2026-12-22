@@ -6,7 +6,7 @@ import { BookIngestion } from "@/components/book-ingestion";
 
 type Country = { id: string; name: string };
 type Grade = { id: string; country_id: string; name: string };
-type Semester = { id: string; grade_id: string; name: string };
+type Semester = { id: string; grade_id: string | null; name: string };
 type Book = {
   id: string;
   grade_id: string;
@@ -32,7 +32,7 @@ export function CurriculumImporter({
   const [bookId, setBookId] = useState("");
 
   const availableGrades = grades.filter((grade) => grade.country_id === countryId);
-  const availableSemesters = semesters.filter((semester) => semester.grade_id === gradeId);
+  const availableSemesters = semesters.filter((semester) => semester.grade_id === null || semester.grade_id === gradeId);
   const availableBooks = books.filter((book) => book.grade_id === gradeId);
   const selectedBook = availableBooks.find((book) => book.id === bookId);
 

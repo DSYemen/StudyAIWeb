@@ -108,8 +108,10 @@ export async function POST(request: Request) {
     const semesterId = job.semester_id ?? book.semester_id;
     if (semesterId) {
       const { data: semester, error: semesterError } = await supabase.from("semesters")
-        .select("id").eq("id", semesterId).eq("grade_id", book.grade_id).maybeSingle();
-      if (semesterError || !semester) throw new Error("الفصل الدراسي المسجل لا يتبع صف الكتاب.");
+        .select("id,grade_id").eq("id", semesterId).maybeSingle();
+      if (semesterError || !semester || (semester.grade_id !== null && semester.grade_id !== book.grade_id)) {
+        throw new Error("الفصل الدراسي المحدد غير موجود أو غير متوافق مع صف الكتاب.");
+      }
     }
     const { data: grade, error: gradeError } = await supabase.from("grades")
       .select("country_id").eq("id", book.grade_id).single();

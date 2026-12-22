@@ -19,7 +19,7 @@ export function SearchTester({
 }: {
   countries: Array<{ id: string; name: string }>;
   grades: Array<{ id: string; name: string; country_id: string }>;
-  semesters: Array<{ id: string; name: string; grade_id: string }>;
+  semesters: Array<{ id: string; name: string; grade_id: string | null }>;
 }) {
   const [query, setQuery] = useState("");
   const [countryId, setCountryId] = useState("");
@@ -49,7 +49,7 @@ export function SearchTester({
     }
   }
   const gradeOptions = grades.filter((grade) => !countryId || grade.country_id === countryId);
-  const semesterOptions = semesters.filter((semester) => !gradeId || semester.grade_id === gradeId);
+  const semesterOptions = semesters.filter((semester) => !gradeId || semester.grade_id === null || semester.grade_id === gradeId);
 
   return <div className="content-grid">
     <section className="card">

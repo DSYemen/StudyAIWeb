@@ -64,8 +64,8 @@ export async function POST(request: Request) {
     if (bookError || !book) return NextResponse.json({ error: "الكتاب المحدد غير موجود." }, { status: 404 });
     if (requestedSemesterId) {
       const { data: semester, error: semesterError } = await supabase.from("semesters")
-        .select("id").eq("id", requestedSemesterId).eq("grade_id", book.grade_id).maybeSingle();
-      if (semesterError || !semester) {
+        .select("id,grade_id").eq("id", requestedSemesterId).maybeSingle();
+      if (semesterError || !semester || (semester.grade_id !== null && semester.grade_id !== book.grade_id)) {
         return NextResponse.json({ error: "الفصل لا يتبع الصف الدراسي المرتبط بالكتاب." }, { status: 400 });
       }
     }
