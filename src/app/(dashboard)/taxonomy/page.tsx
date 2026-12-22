@@ -2,12 +2,14 @@ import { DataTable, DataError } from "@/components/data-table";
 import { MutationForm } from "@/components/mutation-form";
 import { PageHeading } from "@/components/page-heading";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { RecordAction } from "@/components/mutation-form";
+import { RecordEditor } from "@/components/record-editor";
 
 export default async function TaxonomyPage() {
   const supabase = await createSupabaseServerClient();
   const [countriesResult, gradesResult, semestersResult] = await Promise.all([
     supabase.from("countries").select("id,name,code,is_active,sort_order").order("sort_order"),
-    supabase.from("grades").select("id,country_id,name,track,sort_order").order("sort_order"),
+    supabase.from("grades").select("id,country_id,name,track,sort_order,is_active").order("sort_order"),
     supabase.from("semesters").select("id,term_number,name,is_active,sort_order").order("sort_order"),
   ]);
   const countries = countriesResult.data ?? [];
@@ -42,6 +44,16 @@ export default async function TaxonomyPage() {
         <DataTable rows={countries} columns={[
           { key: "name", label: "الدولة" }, { key: "id", label: "المعرّف" }, { key: "code", label: "الرمز" },
           { key: "is_active", label: "الحالة", render: (row) => row.is_active ? "نشطة" : "معطّلة" },
+          { key: "actions", label: "إجراءات", render: (row) => <div style={{ display: "grid", gap: 6 }}>
+            <RecordEditor action="updateCountry" initialData={row} deleteAction="deleteCountry" deleteData={{ id: row.id }} fields={[
+              { name: "name", label: "اسم الدولة", required: true },
+              { name: "code", label: "رمز الدولة", required: true },
+              { name: "flag_emoji", label: "العلم" },
+              { name: "sort_order", label: "الترتيب", type: "number", required: true },
+              { name: "is_active", label: "نشطة", type: "checkbox" },
+            ]} />
+            <RecordAction action="toggleCountryActive" data={{ id: row.id, is_active: !row.is_active }} label={row.is_active ? "تعطيل" : "تنشيط"} />
+          </div> },
         ]} />
       </section>
       <section className="card">
@@ -50,6 +62,16 @@ export default async function TaxonomyPage() {
           { key: "name", label: "الصف" }, { key: "id", label: "المعرّف" },
           { key: "country_id", label: "الدولة", render: (row) => countryNames[row.country_id] ?? row.country_id },
           { key: "track", label: "المسار" },
+          { key: "actions", label: "إجراءات", render: (row) => <div style={{ display: "grid", gap: 6 }}>
+            <RecordEditor action="updateGrade" initialData={row} deleteAction="deleteGrade" deleteData={{ id: row.id }} fields={[
+              { name: "name", label: "اسم الصف", required: true },
+              { name: "country_id", label: "الدولة", type: "select", required: true, options: countries.map((item) => ({ value: item.id, label: item.name })) },
+              { name: "track", label: "المسار", type: "select", options: [{ value: "general", label: "عام" }, { value: "scientific", label: "علمي" }, { value: "literary", label: "أدبي" }] },
+              { name: "sort_order", label: "الترتيب", type: "number", required: true },
+              { name: "is_active", label: "نشط", type: "checkbox" },
+            ]} />
+            <RecordAction action="toggleGradeActive" data={{ id: row.id, is_active: !row.is_active }} label={row.is_active ? "تعطيل" : "تنشيط"} />
+          </div> },
         ]} />
       </section>
     </div>
@@ -64,6 +86,16 @@ export default async function TaxonomyPage() {
         <DataTable rows={semesters} columns={[
           { key: "name", label: "الفصل" }, { key: "id", label: "المعرّف" },
           { key: "term_number", label: "الترتيب" },
+          { key: "is_active", label: "الحالة", render: (row) => row.is_active ? "نشط" : "معطّل" },
+          { key: "actions", label: "إجراءات", render: (row) => <div style={{ display: "grid", gap: 6 }}>
+            <RecordEditor action="updateSemester" initialData={row} deleteAction="deleteSemester" deleteData={{ id: row.id }} fields={[
+              { name: "name", label: "اسم الفصل", required: true },
+              { name: "term_number", label: "رقم الفصل", type: "number", required: true },
+              { name: "sort_order", label: "الترتيب", type: "number", required: true },
+              { name: "is_active", label: "نشط", type: "checkbox" },
+            ]} />
+            <RecordAction action="toggleSemesterActive" data={{ id: row.id, is_active: !row.is_active }} label={row.is_active ? "تعطيل" : "تنشيط"} />
+          </div> },
         ]} />
       </section>
     </div>

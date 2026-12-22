@@ -62,7 +62,7 @@ export function BookIngestion({
     setBusy(true);
     setError("");
     try {
-      let result: { totalChunks: number; processedChunks: number; continueProcessing: boolean; error?: string } = {
+      let result: { totalChunks: number; processedChunks: number; continueProcessing: boolean; failedChunks?: number; error?: string } = {
         totalChunks: 0,
         processedChunks: 0,
         continueProcessing: true,
@@ -74,14 +74,24 @@ export function BookIngestion({
         result = await response.json();
         if (!response.ok) throw new Error(result.error ?? "تعذرت معالجة الملف.");
         setJobs((current) => current.map((job) => job.id === jobId
-          ? { ...job, status: result!.continueProcessing ? "embedding" : "completed", processed_chunks: result!.processedChunks, total_chunks: result!.totalChunks, error_message: null }
+          ? {
+            ...job,
+            status: result!.continueProcessing ? "embedding" : "completed",
+            processed_chunks: result!.processedChunks,
+            total_chunks: result!.totalChunks,
+            error_message: result!.failedChunks
+              ? `اكتملت مع ${result!.failedChunks} مقطعاً محفوظاً كمسودة دون تضمين.`
+              : null,
+          }
           : job));
         if (result.continueProcessing) {
           setMessage(`جارٍ استكمال المعالجة: ${result.processedChunks} من ${result.totalChunks} مقطعاً.`);
           await new Promise((resolve) => setTimeout(resolve, 300));
         }
       } while (result.continueProcessing);
-      setMessage(`اكتملت المعالجة وإنشاء ${result.totalChunks} مقطعاً. راجع المحتوى قبل النشر.`);
+      setMessage(result.failedChunks
+        ? `اكتملت معالجة ${result.totalChunks} مقطعاً، مع ${result.failedChunks} مقطعاً محفوظاً كمسودة للمراجعة دون تضمين.`
+        : `اكتملت المعالجة وإنشاء ${result.totalChunks} مقطعاً. راجع المحتوى قبل النشر.`);
       router.refresh();
     } catch (processError) {
       setError(processError instanceof Error ? processError.message : "تعذرت معالجة الملف.");

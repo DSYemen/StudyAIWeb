@@ -83,6 +83,21 @@ CREATE TABLE IF NOT EXISTS public.semesters (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1
+        FROM information_schema.columns
+        WHERE table_schema = 'public'
+          AND table_name = 'semesters'
+          AND column_name = 'grade_id'
+    ) THEN
+        ALTER TABLE public.semesters DROP CONSTRAINT IF EXISTS semesters_grade_id_fkey;
+        ALTER TABLE public.semesters ALTER COLUMN grade_id DROP NOT NULL;
+    END IF;
+END;
+$$;
+
 CREATE INDEX IF NOT EXISTS idx_semesters_grade_id ON public.semesters(grade_id);
 
 -- 2.4 Books / Textbooks (Mapped directly to Android BookEntity & SupabaseBookDto)
@@ -112,10 +127,12 @@ CREATE TABLE IF NOT EXISTS public.units (
     title TEXT NOT NULL,
     description TEXT,
     order_index INTEGER NOT NULL DEFAULT 0,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+ALTER TABLE public.units ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE;
 CREATE INDEX IF NOT EXISTS idx_units_book_id ON public.units(book_id, order_index);
 
 -- 2.6 Lessons (Mapped directly to Android LessonEntity & SupabaseLessonDto)
@@ -127,10 +144,12 @@ CREATE TABLE IF NOT EXISTS public.lessons (
     summary TEXT,
     page_number INTEGER DEFAULT 1,
     order_index INTEGER NOT NULL DEFAULT 0,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+ALTER TABLE public.lessons ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE;
 CREATE INDEX IF NOT EXISTS idx_lessons_unit_id ON public.lessons(unit_id, order_index);
 
 -- 2.7 Hierarchical Curriculum Nodes & Vector Embeddings (RAG Source of Truth)
@@ -182,8 +201,10 @@ CREATE TABLE IF NOT EXISTS public.question_bank_subjects (
     emoji TEXT NOT NULL DEFAULT '📘',
     color_hex TEXT NOT NULL DEFAULT '#3B82F6',
     sort_order INTEGER NOT NULL DEFAULT 0,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+ALTER TABLE public.question_bank_subjects ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE;
 
 -- 3.2 Question Bank Sections (Mapped to QuestionBankSectionEntity)
 CREATE TABLE IF NOT EXISTS public.question_bank_sections (
@@ -193,8 +214,10 @@ CREATE TABLE IF NOT EXISTS public.question_bank_sections (
     semester_id TEXT REFERENCES public.semesters(id) ON DELETE SET NULL,
     title TEXT NOT NULL,
     description TEXT NOT NULL DEFAULT '',
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+ALTER TABLE public.question_bank_sections ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE;
 
 CREATE INDEX IF NOT EXISTS idx_qb_sections_subject ON public.question_bank_sections(subject_id);
 
@@ -690,7 +713,7 @@ CREATE POLICY "Public read published books" ON public.books
 DROP POLICY IF EXISTS "Public read units of published books" ON public.units;
 CREATE POLICY "Public read units of published books" ON public.units
     FOR SELECT USING (
-        EXISTS (SELECT 1 FROM public.books b WHERE b.id = units.book_id AND b.is_published = TRUE)
+        is_active = TRUE AND EXISTS (SELECT 1 FROM public.books b WHERE b.id = units.book_id AND b.is_published = TRUE)
         OR public.is_curriculum_editor()
     );
 
@@ -700,8 +723,9 @@ CREATE POLICY "Public read lessons" ON public.lessons
         EXISTS (
             SELECT 1 FROM public.units u
             JOIN public.books b ON b.id = u.book_id
-            WHERE u.id = lessons.unit_id AND b.is_published = TRUE
+            WHERE u.id = lessons.unit_id AND u.is_active = TRUE AND b.is_published = TRUE
         )
+        AND lessons.is_active = TRUE
         OR public.is_curriculum_editor()
     );
 
@@ -711,11 +735,11 @@ CREATE POLICY "Public read published nodes" ON public.nodes
 
 DROP POLICY IF EXISTS "Public read question bank subjects" ON public.question_bank_subjects;
 CREATE POLICY "Public read question bank subjects" ON public.question_bank_subjects
-    FOR SELECT USING (TRUE);
+    FOR SELECT USING (is_active = TRUE OR public.is_curriculum_editor());
 
 DROP POLICY IF EXISTS "Public read question bank sections" ON public.question_bank_sections;
 CREATE POLICY "Public read question bank sections" ON public.question_bank_sections
-    FOR SELECT USING (TRUE);
+    FOR SELECT USING (is_active = TRUE OR public.is_curriculum_editor());
 
 DROP POLICY IF EXISTS "Public read published question items" ON public.question_bank_items;
 CREATE POLICY "Public read published question items" ON public.question_bank_items
@@ -1221,10 +1245,16 @@ BEGIN
                  SET semester_id = CASE s.term_number
                      WHEN 0 THEN ''academic_year_full''
                      WHEN 1 THEN ''semester_1''
-                     ELSE ''semester_2''
+                     WHEN 2 THEN ''semester_2''
+                     ELSE t.semester_id
                  END
                  FROM public.semesters s
-                 WHERE t.semester_id = s.id',
+                 WHERE t.semester_id = s.id
+                   AND s.id IN (
+                       ''yemen_g12_sc_full'',''yemen_g12_sc_t1'',''yemen_g12_sc_t2'',
+                       ''yemen_g12_lit_t1'',''yemen_g12_lit_t2'',
+                       ''yemen_g11_t1'',''yemen_g11_t2'',''yemen_g10_t1'',''yemen_g10_t2''
+                   )',
                 target_table_name
             );
         END IF;
@@ -1233,17 +1263,27 @@ END;
 $$;
 
 UPDATE public.semesters
-SET grade_id = NULL
-WHERE grade_id IS NOT NULL;
+SET grade_id = NULL,
+    is_active = CASE
+        WHEN id IN (
+            'yemen_g12_sc_full','yemen_g12_sc_t1','yemen_g12_sc_t2',
+            'yemen_g12_lit_t1','yemen_g12_lit_t2',
+            'yemen_g11_t1','yemen_g11_t2','yemen_g10_t1','yemen_g10_t2'
+        ) THEN FALSE
+        ELSE is_active
+    END
+WHERE grade_id IS NOT NULL OR id IN (
+    'yemen_g12_sc_full','yemen_g12_sc_t1','yemen_g12_sc_t2',
+    'yemen_g12_lit_t1','yemen_g12_lit_t2',
+    'yemen_g11_t1','yemen_g11_t2','yemen_g10_t1','yemen_g10_t2'
+);
 
-DELETE FROM public.semesters
-WHERE id NOT IN ('academic_year_full', 'semester_1', 'semester_2');
 
 DO $$
 DECLARE
     table_dimensions INTEGER;
 BEGIN
-    SELECT a.atttypmod
+    SELECT a.atttypmod - 4
     INTO table_dimensions
     FROM pg_attribute a
     JOIN pg_class c ON c.oid = a.attrelid
@@ -1291,5 +1331,68 @@ INSERT INTO public.app_schema_migrations (version, name)
 VALUES
     ('20261220232900', 'markdown_curriculum_import'),
     ('20261222023000', 'gemini_embedding_1536_resumable'),
-    ('20261222031500', 'global_semesters_auto_ids_filters')
+    ('20261222031500', 'global_semesters_auto_ids_filters'),
+    ('20261222050000', 'encrypted_ai_settings_and_usage')
 ON CONFLICT (version) DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS public.app_settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    updated_by UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+ALTER TABLE public.app_settings ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Staff read encrypted app settings" ON public.app_settings;
+CREATE POLICY "Staff read encrypted app settings" ON public.app_settings
+    FOR SELECT TO authenticated
+    USING (public.is_curriculum_editor());
+DROP POLICY IF EXISTS "Super admins manage app settings" ON public.app_settings;
+CREATE POLICY "Super admins manage app settings" ON public.app_settings
+    FOR ALL TO authenticated
+    USING (
+        EXISTS (
+            SELECT 1 FROM public.profiles p
+            WHERE p.id = auth.uid() AND p.role = 'super_admin' AND p.status = 'active'
+        )
+    )
+    WITH CHECK (
+        EXISTS (
+            SELECT 1 FROM public.profiles p
+            WHERE p.id = auth.uid() AND p.role = 'super_admin' AND p.status = 'active'
+        )
+    );
+REVOKE ALL ON public.app_settings FROM anon;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.app_settings TO authenticated;
+
+CREATE TABLE IF NOT EXISTS public.ai_usage_logs (
+    id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    actor_id UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
+    model TEXT NOT NULL,
+    operation TEXT NOT NULL CHECK (operation IN ('embedding', 'search', 'ocr')),
+    input_count INTEGER NOT NULL DEFAULT 0 CHECK (input_count >= 0),
+    input_characters BIGINT NOT NULL DEFAULT 0 CHECK (input_characters >= 0),
+    succeeded BOOLEAN NOT NULL,
+    error_code TEXT,
+    duration_ms INTEGER NOT NULL DEFAULT 0 CHECK (duration_ms >= 0),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_ai_usage_logs_created_at ON public.ai_usage_logs(created_at DESC);
+ALTER TABLE public.ai_usage_logs ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Staff record AI usage" ON public.ai_usage_logs;
+CREATE POLICY "Staff record AI usage" ON public.ai_usage_logs
+    FOR INSERT TO authenticated
+    WITH CHECK (public.is_curriculum_editor());
+DROP POLICY IF EXISTS "Admins view AI usage" ON public.ai_usage_logs;
+CREATE POLICY "Admins view AI usage" ON public.ai_usage_logs
+    FOR SELECT TO authenticated
+    USING (
+        EXISTS (
+            SELECT 1 FROM public.profiles p
+            WHERE p.id = auth.uid() AND p.role IN ('admin', 'super_admin') AND p.status = 'active'
+        )
+    );
+REVOKE ALL ON public.ai_usage_logs FROM anon;
+GRANT SELECT, INSERT ON public.ai_usage_logs TO authenticated;
+GRANT USAGE, SELECT ON SEQUENCE public.ai_usage_logs_id_seq TO authenticated;

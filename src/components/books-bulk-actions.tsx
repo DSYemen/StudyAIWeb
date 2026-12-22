@@ -6,6 +6,7 @@ import { FileUp, Layers3 } from "lucide-react";
 import Link from "next/link";
 import { DataTable, StatusPill } from "@/components/data-table";
 import { RecordAction } from "@/components/mutation-form";
+import { RecordEditor } from "@/components/record-editor";
 
 type Book = {
   id: string;
@@ -169,8 +170,15 @@ export function BooksBulkActions({
         { key: "semester_id", label: "الفصل", render: (book) => book.semester_id ? semesterNames[book.semester_id] ?? book.semester_id : "—" },
         { key: "version", label: "الإصدار" },
         { key: "is_published", label: "النشر", render: (book) => <StatusPill value={book.is_published ? "published" : "draft"} /> },
-        { key: "actions", label: "إجراءات", render: (book) => <div style={{ display: "flex", gap: 7 }}>
+        { key: "actions", label: "إجراءات", render: (book) => <div style={{ display: "grid", gap: 7 }}>
           <Link href={`/books/${encodeURIComponent(book.id)}/ingest`} className="button secondary small"><FileUp size={13} />معالجة</Link>
+          <RecordEditor action="updateBook" initialData={book} deleteAction="deleteBook" deleteData={{ id: book.id }} fields={[
+            { name: "name", label: "اسم الكتاب", required: true },
+            { name: "grade_id", label: "الصف", type: "select", required: true, options: grades.map((grade) => ({ value: grade.id, label: grade.name })) },
+            { name: "semester_id", label: "الفصل", type: "select", options: Object.entries(semesterNames).map(([id, name]) => ({ value: id, label: name })) },
+            { name: "subject_code", label: "رمز المادة" },
+            { name: "academic_year", label: "العام الدراسي" },
+          ]} />
           {canPublish && <RecordAction action="toggleBookPublication" data={{ book_id: book.id, is_published: !book.is_published }} label={book.is_published ? "إلغاء النشر" : "نشر"} confirmMessage={book.is_published ? "سيُخفى هذا الكتاب عن التطبيق. متابعة؟" : "سيُرفع إصدار الكتاب ويصبح متاحاً للتطبيق. لا تظهر إلا المقاطع المنشورة بعد المراجعة. متابعة؟"} />}
         </div> },
       ]}

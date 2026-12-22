@@ -3,16 +3,18 @@ import { MutationForm } from "@/components/mutation-form";
 import { PageHeading } from "@/components/page-heading";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { NodesBulkActions } from "@/components/nodes-bulk-actions";
+import { CurriculumRecordManager } from "@/components/curriculum-record-manager";
 
 export default async function NodesPage() {
   const supabase = await createSupabaseServerClient();
-  const [nodesResult, booksResult, gradesResult, countriesResult, semestersResult, unitsResult] = await Promise.all([
+  const [nodesResult, booksResult, gradesResult, countriesResult, semestersResult, unitsResult, lessonsResult] = await Promise.all([
     supabase.from("nodes").select("id,book_id,country_id,grade_id,semester_id,title,content,type,page_number,path,parent_id,is_published,version").order("book_id").order("order_index").limit(500),
     supabase.from("books").select("id,name,grade_id,semester_id,subject_code"),
     supabase.from("grades").select("id,name,country_id"),
     supabase.from("countries").select("id,name"),
     supabase.from("semesters").select("id,name"),
-    supabase.from("units").select("id,book_id,title,semester_id").order("order_index"),
+    supabase.from("units").select("id,book_id,title,semester_id,description,order_index,is_active").order("order_index").limit(500),
+    supabase.from("lessons").select("id,unit_id,title,content,summary,page_number,order_index,is_active").order("order_index").limit(500),
   ]);
   const nodes = nodesResult.data ?? [];
   const books = booksResult.data ?? [];
@@ -20,10 +22,11 @@ export default async function NodesPage() {
   const countries = countriesResult.data ?? [];
   const semesters = semestersResult.data ?? [];
   const units = unitsResult.data ?? [];
+  const lessons = lessonsResult.data ?? [];
 
   return <>
     <PageHeading eyebrow="محتوى البحث الدلالي" title="شجرة المحتوى" description="استعراض وحدات ومقاطع المناهج المنشورة والمسودات. تُنشأ المقاطع من مسار معالجة الكتب." />
-    {(nodesResult.error || unitsResult.error) && <div style={{ marginBottom: 16 }}><DataError /></div>}
+    {(nodesResult.error || unitsResult.error || lessonsResult.error) && <div style={{ marginBottom: 16 }}><DataError /></div>}
     <div className="content-grid">
       <section className="card">
         <h2 className="card-title">العقد التعليمية ({nodes.length})</h2>
@@ -63,5 +66,6 @@ export default async function NodesPage() {
         { name: "summary", label: "ملخص", type: "textarea", full: true },
       ]} />
     </div>
+    <CurriculumRecordManager units={units} lessons={lessons} books={books} semesters={semesters} />
   </>;
 }

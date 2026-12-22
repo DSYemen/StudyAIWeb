@@ -4,7 +4,8 @@ import pdfParse from "pdf-parse";
 import mammoth from "mammoth";
 import { GoogleGenAI } from "@google/genai";
 import { z } from "zod";
-import { generateEmbeddings } from "@/lib/ai/embeddings";
+import { generateEmbeddingsWithIsolation } from "@/lib/ai/embeddings";
+import { classifyAiError, recordAiUsage, resolveGeminiApiKey } from "@/lib/ai/key-vault";
 import { chunkPages, parseMarkdownFrontmatter } from "@/lib/curriculum/chunker";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { enforceRateLimit } from "@/lib/rate-limit";
@@ -12,7 +13,12 @@ import { enforceRateLimit } from "@/lib/rate-limit";
 export const runtime = "nodejs";
 export const maxDuration = 300;
 
-async function extractDocument(bytes: Uint8Array, path: string) {
+async function extractDocument(
+  bytes: Uint8Array,
+  path: string,
+  supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>,
+  actorId: string,
+) {
   if (path.toLowerCase().endsWith(".md") || path.toLowerCase().endsWith(".markdown")) {
     const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
     const parsed = parseMarkdownFrontmatter(text);
@@ -41,20 +47,42 @@ async function extractDocument(bytes: Uint8Array, path: string) {
     },
   });
   if (extractedPages.some((text) => !text.trim())) {
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) throw new Error("يحتوي PDF على صفحات مصورة. اضبط GEMINI_API_KEY لتفعيل OCR.");
+    const apiKey = await resolveGeminiApiKey(supabase);
     if (bytes.byteLength > 20 * 1024 * 1024) {
       throw new Error("يتجاوز ملف PDF المصور حد OCR المباشر (20MB). قلل حجم الملف أو استخدم OCR مسبقاً.");
     }
     const ai = new GoogleGenAI({ apiKey });
-    const response = await ai.models.generateContent({
-      model: "gemini-2.5-flash",
-      contents: [{
-        parts: [
-          { text: `استخرج النص العربي وكل المعادلات من هذا الكتاب بدقة. لا تضف معلومات غير موجودة. حافظ على المعادلات بصيغة LaTeX. أخرج كل صفحة بالتنسيق الحرفي <<<PAGE:رقم الصفحة>>> ثم نص الصفحة، وابدأ الصفحة الأولى بالرقم 1. يجب تضمين كل الصفحات حتى الخالية، واكتب <<<PAGE:رقم>>> على سطر مستقل.` },
-          { inlineData: { mimeType: "application/pdf", data: Buffer.from(bytes).toString("base64") } },
-        ],
-      }],
+    const ocrStartedAt = Date.now();
+    let response;
+    try {
+      response = await ai.models.generateContent({
+        model: "gemini-2.5-flash",
+        contents: [{
+          parts: [
+            { text: `استخرج النص العربي وكل المعادلات من هذا الكتاب بدقة. لا تضف معلومات غير موجودة. حافظ على المعادلات بصيغة LaTeX. أخرج كل صفحة بالتنسيق الحرفي <<<PAGE:رقم الصفحة>>> ثم نص الصفحة، وابدأ الصفحة الأولى بالرقم 1. يجب تضمين كل الصفحات حتى الخالية، واكتب <<<PAGE:رقم>>> على سطر مستقل.` },
+            { inlineData: { mimeType: "application/pdf", data: Buffer.from(bytes).toString("base64") } },
+          ],
+        }],
+      });
+    } catch (error) {
+      await recordAiUsage(supabase, {
+        actorId,
+        operation: "ocr",
+        inputCount: 1,
+        inputCharacters: bytes.byteLength,
+        succeeded: false,
+        errorCode: classifyAiError(error),
+        durationMs: Date.now() - ocrStartedAt,
+      });
+      throw error;
+    }
+    await recordAiUsage(supabase, {
+      actorId,
+      operation: "ocr",
+      inputCount: 1,
+      inputCharacters: bytes.byteLength,
+      succeeded: true,
+      durationMs: Date.now() - ocrStartedAt,
     });
     const ocrText = response.text ?? "";
     const ocrPages = Array.from(ocrText.matchAll(/<<<PAGE:(\d+)>>>\s*([\s\S]*?)(?=<<<PAGE:\d+>>>|$)/g))
@@ -95,7 +123,7 @@ export async function POST(request: Request) {
     const { data: file, error: storageError } = await supabase.storage.from("curriculum-pdfs").download(job.source_file_path);
     if (storageError || !file) throw new Error(`تعذر تنزيل الملف المصدر: ${storageError?.message ?? "الملف غير موجود."}`);
     const bytes = new Uint8Array(await file.arrayBuffer());
-    const pages = await extractDocument(bytes, job.source_file_path);
+    const pages = await extractDocument(bytes, job.source_file_path, supabase, user.id);
     const chunks = chunkPages(pages);
     if (!chunks.length) throw new Error("لم يُعثر على نص قابل للاستخراج. قد يحتاج الملف المصور إلى OCR.");
     const { error: updateExtract } = await supabase.from("curriculum_ingestion_jobs")
@@ -138,10 +166,35 @@ export async function POST(request: Request) {
     const startOffset = completed;
     for (let offset = startOffset; offset < Math.min(chunks.length, startOffset + batchLimit); offset += 20) {
       const batch = chunks.slice(offset, Math.min(offset + 20, chunks.length));
-      const embeddings = await generateEmbeddings(
-        batch.map((chunk) => `${chunk.title}\n\n${chunk.content}`),
-        "RETRIEVAL_DOCUMENT",
-      );
+      const inputTexts = batch.map((chunk) => `${chunk.title}\n\n${chunk.content}`);
+      const embedStartedAt = Date.now();
+      let embeddingResult;
+      try {
+        embeddingResult = await generateEmbeddingsWithIsolation(inputTexts, "RETRIEVAL_DOCUMENT", supabase);
+      } catch (error) {
+        await recordAiUsage(supabase, {
+          actorId: user.id,
+          operation: "embedding",
+          inputCount: inputTexts.length,
+          inputCharacters: inputTexts.reduce((total, text) => total + text.length, 0),
+          succeeded: false,
+          errorCode: classifyAiError(error),
+          durationMs: Date.now() - embedStartedAt,
+        });
+        throw error;
+      }
+      const embeddings = embeddingResult.embeddings;
+      await recordAiUsage(supabase, {
+        actorId: user.id,
+        operation: "embedding",
+        inputCount: inputTexts.length,
+        inputCharacters: inputTexts.reduce((total, text) => total + text.length, 0),
+        succeeded: embeddingResult.failedIndexes.length === 0,
+        errorCode: embeddingResult.failedIndexes.length
+          ? `isolated_chunks:${embeddingResult.failedIndexes.length}`
+          : null,
+        durationMs: Date.now() - embedStartedAt,
+      });
       const rows = batch.map((chunk, index) => {
         const absoluteIndex = offset + index;
         return {
@@ -151,14 +204,17 @@ export async function POST(request: Request) {
           content: chunk.content, page_number: chunk.pageNumber, order_index: absoluteIndex,
           parent_id: rootNodeId, path: `/${book.id}/ingest/${job.id}/c${absoluteIndex + 1}`,
           version: 1, token_count: chunk.content.split(/\s+/).length,
+          embedding: embeddings[index], is_published: false,
           metadata: {
             ingestion_job_id: job.id,
             source_file_path: job.source_file_path,
             source_format: job.source_file_path.toLowerCase().endsWith(".md") || job.source_file_path.toLowerCase().endsWith(".markdown") ? "markdown" : job.source_file_path.toLowerCase().endsWith(".docx") ? "docx" : "pdf",
             chunk_index: absoluteIndex,
             heading_level: chunk.headingLevel,
+            embedding_error: embeddingResult.failedIndexes.includes(index)
+              ? "فشل إنشاء تضمين هذا المقطع؛ حُفظ النص كمسودة للمراجعة."
+              : null,
           },
-          embedding: embeddings[index], is_published: false,
         };
       });
       const { error: insertError } = await supabase.from("nodes").upsert(rows, { onConflict: "id" });
@@ -180,12 +236,25 @@ export async function POST(request: Request) {
       });
     }
 
+    const { count: failedChunkCount, error: savedChunksError } = await supabase.from("nodes")
+      .select("id", { count: "exact", head: true })
+      .contains("metadata", { ingestion_job_id: job.id, embedding_error: "فشل إنشاء تضمين هذا المقطع؛ حُفظ النص كمسودة للمراجعة." });
+    if (savedChunksError) throw new Error(`تعذر التحقق من المقاطع المعزولة: ${savedChunksError.message}`);
+    const failedCount = failedChunkCount ?? 0;
     const { error: completeError } = await supabase.from("curriculum_ingestion_jobs").update({
       status: "completed", completed_at: new Date().toISOString(), total_chunks: chunks.length,
       processed_chunks: completed,
+      error_message: failedCount
+        ? `اكتملت المعالجة مع ${failedCount} مقطعاً محفوظاً كمسودة دون تضمين. راجع هذه المقاطع وأعد تضمينها بعد معالجة المشكلة.`
+        : null,
     }).eq("id", job.id);
     if (completeError) throw new Error(`تعذر تسجيل اكتمال المهمة: ${completeError.message}`);
-    return NextResponse.json({ totalChunks: completed, processedChunks: completed, continueProcessing: false });
+    return NextResponse.json({
+      totalChunks: completed,
+      processedChunks: completed,
+      continueProcessing: false,
+      failedChunks: failedCount,
+    });
   } catch (error) {
     const message = error instanceof Error ? error.message : "حدث خطأ أثناء معالجة الكتاب.";
     if (supabase && claimedJobId) {
@@ -195,7 +264,8 @@ export async function POST(request: Request) {
       if (updateError) console.error("Failed to persist ingestion error", updateError);
     }
     const status = error instanceof z.ZodError ? 400
-      : message.includes("Upstash") || message.includes("GEMINI_API_KEY") ? 503
+      : message.includes("Upstash") || message.includes("GEMINI_API_KEY") || message.includes("APP_SETTINGS_ENCRYPTION_KEY")
+        || message.includes("لم يتم إعداد مفتاح Gemini") ? 503
       : message.includes("تجاوز حد") ? 429 : message.includes("UUID") ? 400 : 500;
     return NextResponse.json({ error: message }, { status });
   }

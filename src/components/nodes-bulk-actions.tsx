@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Trash2 } from "lucide-react";
 import { DataTable, StatusPill } from "@/components/data-table";
+import { RecordEditor } from "@/components/record-editor";
 
 type NodeRow = {
   id: string;
@@ -109,6 +110,25 @@ export function NodesBulkActions({
       { key: "type", label: "النوع" },
       { key: "page_number", label: "الصفحة" },
       { key: "is_published", label: "النشر", render: (node) => <StatusPill value={node.is_published ? "published" : "draft"} /> },
+      { key: "actions", label: "إجراءات", render: (node) => <RecordEditor
+        action="updateNode"
+        initialData={node}
+        deleteAction="deleteNodes"
+        deleteData={{ node_ids: [node.id] }}
+        fields={[
+          { name: "title", label: "العنوان", required: true },
+          { name: "book_id", label: "الكتاب", type: "select", required: true, options: books.map((book) => ({ value: book.id, label: book.name })) },
+          { name: "type", label: "النوع", type: "select", required: true, options: ["book", "unit", "lesson", "section", "concept", "formula", "summary", "exercise"].map((item) => ({ value: item, label: item })) },
+          { name: "page_number", label: "رقم الصفحة", type: "number", required: true },
+          { name: "path", label: "المسار", required: true },
+          { name: "parent_id", label: "المعرّف الأب" },
+          { name: "country_id", label: "الدولة", type: "select", options: [{ value: "", label: "بدون" }, ...countries.map((item) => ({ value: item.id, label: item.name }))] },
+          { name: "grade_id", label: "الصف", type: "select", options: [{ value: "", label: "بدون" }, ...grades.map((item) => ({ value: item.id, label: item.name }))] },
+          { name: "semester_id", label: "الفصل", type: "select", options: [{ value: "", label: "بدون" }, ...semesters.map((item) => ({ value: item.id, label: item.name }))] },
+          { name: "content", label: "المحتوى", type: "textarea" },
+          { name: "order_index", label: "الترتيب", type: "number", required: true },
+        ]}
+      /> },
     ]} />
   </>;
 }

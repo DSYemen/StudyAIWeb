@@ -7,8 +7,8 @@ export default async function CurriculumImportPage() {
   const { supabase } = await requireStaff();
   const [countriesResult, gradesResult, semestersResult, booksResult] = await Promise.all([
     supabase.from("countries").select("id,name").eq("is_active", true).order("sort_order"),
-    supabase.from("grades").select("id,country_id,name").order("sort_order"),
-    supabase.from("semesters").select("id,grade_id,name").order("sort_order"),
+    supabase.from("grades").select("id,country_id,name").eq("is_active", true).order("sort_order"),
+    supabase.from("semesters").select("id,grade_id,name").eq("is_active", true).order("sort_order"),
     supabase.from("books").select("id,grade_id,semester_id,name,academic_year").order("name"),
   ]);
   const hasError = countriesResult.error || gradesResult.error || semestersResult.error || booksResult.error;

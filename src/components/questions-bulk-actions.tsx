@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Trash2 } from "lucide-react";
 import { DataTable, StatusPill } from "@/components/data-table";
+import { RecordEditor } from "@/components/record-editor";
 
 type QuestionItem = {
   id: string;
@@ -13,6 +14,11 @@ type QuestionItem = {
   country_id: string | null;
   grade_id: string | null;
   semester_id: string | null;
+  option_a: string;
+  option_b: string;
+  option_c: string;
+  option_d: string;
+  explanation: string;
   year: string;
   difficulty: string;
   is_published: boolean;
@@ -108,6 +114,30 @@ export function QuestionsBulkActions({
       { key: "difficulty", label: "الصعوبة" },
       { key: "correct_answer", label: "الإجابة", render: (item) => ["أ", "ب", "ج", "د"][item.correct_answer] },
       { key: "is_published", label: "الحالة", render: (item) => <StatusPill value={item.is_published ? "published" : "draft"} /> },
+      { key: "actions", label: "إجراءات", render: (item) => <RecordEditor
+        action="updateQuestion"
+        initialData={item}
+        deleteAction="deleteQuestions"
+        deleteData={{ question_ids: [item.id] }}
+        fields={[
+          { name: "question_text", label: "نص السؤال", type: "textarea", required: true },
+          { name: "section_id", label: "القسم", type: "select", required: true, options: sections.map((entry) => ({ value: entry.id, label: entry.title })) },
+          { name: "subject_id", label: "المادة", type: "select", required: true, options: subjects.map((entry) => ({ value: entry.id, label: entry.name })) },
+          { name: "country_id", label: "الدولة", type: "select", required: true, options: countries.map((entry) => ({ value: entry.id, label: entry.name })) },
+          { name: "grade_id", label: "الصف", type: "select", required: true, options: grades.map((entry) => ({ value: entry.id, label: entry.name })) },
+          { name: "semester_id", label: "الفصل", type: "select", options: [{ value: "", label: "بدون" }, ...semesters.map((entry) => ({ value: entry.id, label: entry.name }))] },
+          { name: "option_a", label: "الخيار أ", required: true },
+          { name: "option_b", label: "الخيار ب", required: true },
+          { name: "option_c", label: "الخيار ج", required: true },
+          { name: "option_d", label: "الخيار د", required: true },
+          { name: "correct_answer", label: "الإجابة الصحيحة (0-3)", type: "number", required: true },
+          { name: "explanation", label: "الشرح", type: "textarea" },
+          { name: "year", label: "السنة", required: true },
+          { name: "difficulty", label: "الصعوبة", type: "select", required: true, options: ["easy", "medium", "hard"].map((value) => ({ value, label: value })) },
+          { name: "is_ministerial", label: "وزاري", type: "checkbox" },
+          { name: "is_published", label: "منشور", type: "checkbox" },
+        ]}
+      /> },
     ]} />
   </>;
 }

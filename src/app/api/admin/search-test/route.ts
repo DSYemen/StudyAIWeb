@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { generateEmbedding } from "@/lib/ai/embeddings";
+import { classifyAiError, recordAiUsage } from "@/lib/ai/key-vault";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { enforceRateLimit } from "@/lib/rate-limit";
 
@@ -23,7 +24,30 @@ export async function POST(request: Request) {
     }
     await enforceRateLimit(user.id, "search-test", 20, "1 m");
     const input = inputSchema.parse(await request.json());
-    const embedding = await generateEmbedding(input.query, "RETRIEVAL_QUERY");
+    const startedAt = Date.now();
+    let embedding: number[];
+    try {
+      embedding = await generateEmbedding(input.query, "RETRIEVAL_QUERY", supabase);
+    } catch (error) {
+      await recordAiUsage(supabase, {
+        actorId: user.id,
+        operation: "search",
+        inputCount: 1,
+        inputCharacters: input.query.length,
+        succeeded: false,
+        errorCode: classifyAiError(error),
+        durationMs: Date.now() - startedAt,
+      });
+      throw error;
+    }
+    await recordAiUsage(supabase, {
+      actorId: user.id,
+      operation: "search",
+      inputCount: 1,
+      inputCharacters: input.query.length,
+      succeeded: true,
+      durationMs: Date.now() - startedAt,
+    });
     const { data, error } = await supabase.rpc("match_curriculum_embeddings", {
       query_text: input.query,
       country_id: input.countryId,
@@ -36,7 +60,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ hits: data ?? [] });
   } catch (error) {
     const message = error instanceof Error ? error.message : "تعذر تنفيذ البحث الدلالي.";
-    const status = message.includes("Upstash") || message.includes("GEMINI_API_KEY") ? 503
+    const status = message.includes("Upstash") || message.includes("GEMINI_API_KEY")
+      || message.includes("APP_SETTINGS_ENCRYPTION_KEY") || message.includes("لم يتم إعداد مفتاح Gemini") ? 503
       : message.includes("تجاوز حد") ? 429
       : error instanceof z.ZodError ? 400 : 500;
     return NextResponse.json({ error: message }, { status });

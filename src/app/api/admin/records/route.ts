@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { generateEmbedding } from "@/lib/ai/embeddings";
+import { classifyAiError, recordAiUsage } from "@/lib/ai/key-vault";
 
 const shortId = z.string().trim().min(2).max(80).regex(/^[\p{L}\p{N}_-]+$/u, "المعرّف يجب أن يتكون من حروف أو أرقام أو شرطة.");
 const optionalShortId = z.union([shortId, z.literal("")]).optional();
@@ -59,6 +61,31 @@ const questionSchema = z.object({
   is_ministerial: z.boolean().default(true), difficulty: z.enum(["easy", "medium", "hard"]).default("medium"),
   is_published: z.boolean().default(false),
 });
+const questionSubjectSchema = z.object({
+  id: optionalShortId,
+  name: title,
+  emoji: z.string().trim().max(8).default("📘"),
+  color_hex: z.string().trim().regex(/^#[0-9a-fA-F]{6}$/).default("#3B82F6"),
+  sort_order: z.number().int().min(0).default(0),
+});
+const questionSectionSchema = z.object({
+  id: optionalShortId,
+  subject_id: shortId,
+  grade_id: shortId.optional().or(z.literal("")),
+  semester_id: shortId.optional().or(z.literal("")),
+  title,
+  description: z.string().trim().max(2000).default(""),
+});
+const countryEditSchema = countrySchema.extend({ id: shortId, is_active: z.boolean() });
+const gradeEditSchema = gradeSchema.extend({ id: shortId, is_active: z.boolean() });
+const semesterEditSchema = semesterSchema.extend({ id: shortId, is_active: z.boolean() });
+const bookEditSchema = bookSchema.extend({ id: shortId });
+const unitEditSchema = unitSchema.extend({ id: shortId, is_active: z.boolean() });
+const lessonEditSchema = lessonSchema.extend({ id: shortId, is_active: z.boolean() });
+const nodeEditSchema = nodeSchema.extend({ id: shortId });
+const questionEditSchema = questionSchema.extend({ id: shortId });
+const questionSubjectEditSchema = questionSubjectSchema.extend({ id: shortId, is_active: z.boolean() });
+const questionSectionEditSchema = questionSectionSchema.extend({ id: shortId, is_active: z.boolean() });
 const actions = z.discriminatedUnion("action", [
   z.object({ action: z.literal("createCountry"), data: countrySchema }),
   z.object({ action: z.literal("createGrade"), data: gradeSchema }),
@@ -68,6 +95,33 @@ const actions = z.discriminatedUnion("action", [
   z.object({ action: z.literal("createLesson"), data: lessonSchema }),
   z.object({ action: z.literal("createNode"), data: nodeSchema }),
   z.object({ action: z.literal("createQuestion"), data: questionSchema }),
+  z.object({ action: z.literal("createQuestionSubject"), data: questionSubjectSchema }),
+  z.object({ action: z.literal("createQuestionSection"), data: questionSectionSchema }),
+  z.object({ action: z.literal("updateCountry"), data: countryEditSchema }),
+  z.object({ action: z.literal("updateGrade"), data: gradeEditSchema }),
+  z.object({ action: z.literal("updateSemester"), data: semesterEditSchema }),
+  z.object({ action: z.literal("updateBook"), data: bookEditSchema }),
+  z.object({ action: z.literal("updateUnit"), data: unitEditSchema }),
+  z.object({ action: z.literal("updateLesson"), data: lessonEditSchema }),
+  z.object({ action: z.literal("updateNode"), data: nodeEditSchema }),
+  z.object({ action: z.literal("updateQuestion"), data: questionEditSchema }),
+  z.object({ action: z.literal("updateQuestionSubject"), data: questionSubjectEditSchema }),
+  z.object({ action: z.literal("updateQuestionSection"), data: questionSectionEditSchema }),
+  z.object({ action: z.literal("toggleCountryActive"), data: z.object({ id: shortId, is_active: z.boolean() }) }),
+  z.object({ action: z.literal("toggleGradeActive"), data: z.object({ id: shortId, is_active: z.boolean() }) }),
+  z.object({ action: z.literal("toggleSemesterActive"), data: z.object({ id: shortId, is_active: z.boolean() }) }),
+  z.object({ action: z.literal("toggleUnitActive"), data: z.object({ id: shortId, is_active: z.boolean() }) }),
+  z.object({ action: z.literal("toggleLessonActive"), data: z.object({ id: shortId, is_active: z.boolean() }) }),
+  z.object({ action: z.literal("toggleQuestionSubjectActive"), data: z.object({ id: shortId, is_active: z.boolean() }) }),
+  z.object({ action: z.literal("toggleQuestionSectionActive"), data: z.object({ id: shortId, is_active: z.boolean() }) }),
+  z.object({ action: z.literal("deleteCountry"), data: z.object({ id: shortId }) }),
+  z.object({ action: z.literal("deleteGrade"), data: z.object({ id: shortId }) }),
+  z.object({ action: z.literal("deleteSemester"), data: z.object({ id: shortId }) }),
+  z.object({ action: z.literal("deleteBook"), data: z.object({ id: shortId }) }),
+  z.object({ action: z.literal("deleteUnit"), data: z.object({ id: shortId }) }),
+  z.object({ action: z.literal("deleteLesson"), data: z.object({ id: shortId }) }),
+  z.object({ action: z.literal("deleteQuestionSubject"), data: z.object({ id: shortId }) }),
+  z.object({ action: z.literal("deleteQuestionSection"), data: z.object({ id: shortId }) }),
   z.object({ action: z.literal("toggleBookPublication"), data: z.object({ book_id: shortId, is_published: z.boolean() }) }),
   z.object({ action: z.literal("toggleBooksPublication"), data: z.object({ book_ids: z.array(shortId).min(1).max(500), is_published: z.boolean() }) }),
   z.object({ action: z.literal("toggleNodePublication"), data: z.object({ node_id: shortId, is_published: z.boolean() }) }),
@@ -102,6 +156,155 @@ export async function POST(request: Request) {
 
     let result;
     switch (body.action) {
+      case "updateCountry":
+        result = await supabase.from("countries").update(body.data).eq("id", body.data.id);
+        break;
+      case "updateGrade":
+        result = await supabase.from("grades").update(body.data).eq("id", body.data.id);
+        break;
+      case "updateSemester": {
+        const { id, ...semester } = body.data;
+        result = await supabase.from("semesters").update({ ...semester, grade_id: null }).eq("id", id);
+        break;
+      }
+      case "updateBook": {
+        const { id, semester_id, subject_code, ...book } = body.data;
+        result = await supabase.from("books").update({
+          ...book, semester_id: semester_id || null, subject_code: subject_code || null,
+        }).eq("id", id);
+        break;
+      }
+      case "updateUnit": {
+        const { id, semester_id, ...unit } = body.data;
+        result = await supabase.from("units").update({
+          ...unit, semester_id: semester_id || null,
+        }).eq("id", id);
+        break;
+      }
+      case "updateLesson": {
+        const { id, ...lesson } = body.data;
+        result = await supabase.from("lessons").update(lesson).eq("id", id);
+        break;
+      }
+      case "updateNode": {
+        const { id, country_id, grade_id, semester_id, parent_id, ...node } = body.data;
+        const { data: existingNode, error: existingNodeError } = await supabase.from("nodes")
+          .select("type,title,content").eq("id", id).maybeSingle();
+        if (existingNodeError || !existingNode) {
+          return NextResponse.json({ error: "تعذر العثور على العقدة المراد تعديلها." }, { status: 404 });
+        }
+        const textChanged = existingNode.type !== "book"
+          && (existingNode.title !== node.title || existingNode.content !== node.content);
+        let embedding: number[] | null | undefined;
+        if (textChanged && node.content) {
+          const startedAt = Date.now();
+          try {
+            embedding = await generateEmbedding(`${node.title}\n\n${node.content}`, "RETRIEVAL_DOCUMENT", supabase);
+            await recordAiUsage(supabase, {
+              actorId: user.id,
+              operation: "embedding",
+              inputCount: 1,
+              inputCharacters: `${node.title}\n\n${node.content}`.length,
+              succeeded: true,
+              durationMs: Date.now() - startedAt,
+            });
+          } catch (error) {
+            await recordAiUsage(supabase, {
+              actorId: user.id,
+              operation: "embedding",
+              inputCount: 1,
+              inputCharacters: `${node.title}\n\n${node.content}`.length,
+              succeeded: false,
+              errorCode: classifyAiError(error),
+              durationMs: Date.now() - startedAt,
+            });
+            return NextResponse.json({
+              error: "لم يتم حفظ التعديل لأن إعادة إنشاء تضمين العقدة فشلت. تحقق من مفتاح Gemini وحاول مجدداً.",
+            }, { status: 503 });
+          }
+        } else if (textChanged) {
+          embedding = null;
+        }
+        result = await supabase.from("nodes").update({
+          ...node,
+          country_id: country_id || null,
+          grade_id: grade_id || null,
+          semester_id: semester_id || null,
+          parent_id: parent_id || null,
+          ...(textChanged ? { embedding } : {}),
+        }).eq("id", id);
+        break;
+      }
+      case "updateQuestion": {
+        const { id, semester_id, ...question } = body.data;
+        result = await supabase.from("question_bank_items").update({
+          ...question, semester_id: semester_id || null,
+        }).eq("id", id);
+        break;
+      }
+      case "updateQuestionSubject": {
+        const { id, ...subject } = body.data;
+        result = await supabase.from("question_bank_subjects").update(subject).eq("id", id);
+        break;
+      }
+      case "updateQuestionSection": {
+        const { id, grade_id, semester_id, ...section } = body.data;
+        result = await supabase.from("question_bank_sections").update({
+          ...section, grade_id: grade_id || null, semester_id: semester_id || null,
+        }).eq("id", id);
+        break;
+      }
+      case "toggleCountryActive":
+        result = await supabase.from("countries").update({ is_active: body.data.is_active }).eq("id", body.data.id);
+        break;
+      case "toggleGradeActive":
+        result = await supabase.from("grades").update({ is_active: body.data.is_active }).eq("id", body.data.id);
+        break;
+      case "toggleSemesterActive":
+        if (["academic_year_full", "semester_1", "semester_2"].includes(body.data.id) && !body.data.is_active) {
+          return NextResponse.json({ error: "لا يمكن تعطيل الفصول الأساسية المستخدمة على مستوى المنصة." }, { status: 400 });
+        }
+        result = await supabase.from("semesters").update({ is_active: body.data.is_active }).eq("id", body.data.id);
+        break;
+      case "toggleUnitActive":
+        result = await supabase.from("units").update({ is_active: body.data.is_active }).eq("id", body.data.id);
+        break;
+      case "toggleLessonActive":
+        result = await supabase.from("lessons").update({ is_active: body.data.is_active }).eq("id", body.data.id);
+        break;
+      case "toggleQuestionSubjectActive":
+        result = await supabase.from("question_bank_subjects").update({ is_active: body.data.is_active }).eq("id", body.data.id);
+        break;
+      case "toggleQuestionSectionActive":
+        result = await supabase.from("question_bank_sections").update({ is_active: body.data.is_active }).eq("id", body.data.id);
+        break;
+      case "deleteCountry":
+        result = await supabase.from("countries").delete().eq("id", body.data.id);
+        break;
+      case "deleteGrade":
+        result = await supabase.from("grades").delete().eq("id", body.data.id);
+        break;
+      case "deleteSemester":
+        if (["academic_year_full", "semester_1", "semester_2"].includes(body.data.id)) {
+          return NextResponse.json({ error: "لا يمكن حذف أحد الفصول الأساسية." }, { status: 400 });
+        }
+        result = await supabase.from("semesters").delete().eq("id", body.data.id);
+        break;
+      case "deleteBook":
+        result = await supabase.from("books").delete().eq("id", body.data.id);
+        break;
+      case "deleteUnit":
+        result = await supabase.from("units").delete().eq("id", body.data.id);
+        break;
+      case "deleteLesson":
+        result = await supabase.from("lessons").delete().eq("id", body.data.id);
+        break;
+      case "deleteQuestionSubject":
+        result = await supabase.from("question_bank_subjects").delete().eq("id", body.data.id);
+        break;
+      case "deleteQuestionSection":
+        result = await supabase.from("question_bank_sections").delete().eq("id", body.data.id);
+        break;
       case "createCountry":
         result = await supabase.from("countries").insert({
           ...body.data,
@@ -159,6 +362,20 @@ export async function POST(request: Request) {
         result = await supabase.from("question_bank_items").insert({
           ...body.data,
           id: body.data.id || generateId("question", body.data.question_text),
+          semester_id: body.data.semester_id || null,
+        });
+        break;
+      case "createQuestionSubject":
+        result = await supabase.from("question_bank_subjects").insert({
+          ...body.data,
+          id: body.data.id || generateId("subject", body.data.name),
+        });
+        break;
+      case "createQuestionSection":
+        result = await supabase.from("question_bank_sections").insert({
+          ...body.data,
+          id: body.data.id || generateId("section", body.data.title),
+          grade_id: body.data.grade_id || null,
           semester_id: body.data.semester_id || null,
         });
         break;
