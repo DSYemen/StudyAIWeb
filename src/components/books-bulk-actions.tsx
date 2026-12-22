@@ -34,15 +34,23 @@ export function BooksBulkActions({
   semesterNames,
   jobs,
   canPublish,
+  countries,
+  grades,
 }: {
   books: Book[];
   gradeNames: Record<string, string>;
   semesterNames: Record<string, string>;
   jobs: Job[];
   canPublish: boolean;
+  countries: Array<{ id: string; name: string }>;
+  grades: Array<{ id: string; name: string; country_id: string }>;
 }) {
   const router = useRouter();
   const [selected, setSelected] = useState<string[]>([]);
+  const [countryId, setCountryId] = useState("");
+  const [gradeId, setGradeId] = useState("");
+  const [subject, setSubject] = useState("");
+  const [semesterId, setSemesterId] = useState("");
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -51,6 +59,15 @@ export function BooksBulkActions({
     for (const job of jobs) if (!map.has(job.book_id)) map.set(job.book_id, job);
     return map;
   }, [jobs]);
+  const gradeMap = useMemo(() => Object.fromEntries(grades.map((grade) => [grade.id, grade])), [grades]);
+  const gradeOptions = grades.filter((grade) => !countryId || grade.country_id === countryId);
+  const subjects = useMemo(() => [...new Set(books.map((book) => book.subject_code).filter((value): value is string => Boolean(value)))].sort(), [books]);
+  const filteredBooks = books.filter((book) =>
+    (!countryId || gradeMap[book.grade_id]?.country_id === countryId)
+    && (!gradeId || book.grade_id === gradeId)
+    && (!subject || book.subject_code === subject)
+    && (!semesterId || book.semester_id === semesterId)
+  );
 
   function toggleSelected(id: string) {
     setSelected((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]);
@@ -111,6 +128,12 @@ export function BooksBulkActions({
   }
 
   return <>
+    <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(140px, 1fr))", gap: 10, marginBottom: 14 }}>
+      <div className="field"><label>الدولة</label><select value={countryId} onChange={(event) => { setCountryId(event.target.value); setGradeId(""); }}><option value="">كل الدول</option>{countries.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></div>
+      <div className="field"><label>الصف</label><select value={gradeId} onChange={(event) => setGradeId(event.target.value)}><option value="">كل الصفوف</option>{gradeOptions.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></div>
+      <div className="field"><label>المادة</label><select value={subject} onChange={(event) => setSubject(event.target.value)}><option value="">كل المواد</option>{subjects.map((item) => <option key={item} value={item}>{item}</option>)}</select></div>
+      <div className="field"><label>الفصل الدراسي</label><select value={semesterId} onChange={(event) => setSemesterId(event.target.value)}><option value="">كل الفصول</option>{Object.entries(semesterNames).map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></div>
+    </div>
     <div className="toolbar" style={{ alignItems: "center", flexWrap: "wrap" }}>
       <div>
         <h2 className="card-title">قائمة الكتب ({books.length})</h2>
@@ -120,8 +143,8 @@ export function BooksBulkActions({
         <label style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 12 }}>
           <input
             type="checkbox"
-            checked={books.length > 0 && selected.length === books.length}
-            onChange={(event) => setSelected(event.target.checked ? books.map((book) => book.id) : [])}
+            checked={filteredBooks.length > 0 && filteredBooks.every((book) => selected.includes(book.id))}
+            onChange={(event) => setSelected(event.target.checked ? filteredBooks.map((book) => book.id) : [])}
             style={{ width: 17, height: 17 }}
           />
           تحديد الكل
@@ -138,7 +161,7 @@ export function BooksBulkActions({
     {error && <p className="form-error" role="alert">{error}</p>}
     {message && <p style={{ color: "#237a52", fontSize: 12 }} role="status">{message}</p>}
     <DataTable
-      rows={books}
+      rows={filteredBooks}
       columns={[
         { key: "select", label: "اختيار", render: (book) => <input type="checkbox" checked={selected.includes(book.id)} onChange={() => toggleSelected(book.id)} style={{ width: 17, height: 17 }} /> },
         { key: "name", label: "اسم الكتاب", render: (book) => <div><strong>{book.name}</strong><div className="row-meta">{book.subject_code || "—"} · {book.academic_year || "—"}</div></div> },

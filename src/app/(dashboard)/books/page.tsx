@@ -6,15 +6,17 @@ import { BooksBulkActions } from "@/components/books-bulk-actions";
 
 export default async function BooksPage() {
   const { supabase, profile } = await requireStaff();
-  const [booksResult, gradesResult, semestersResult, jobsResult] = await Promise.all([
+  const [booksResult, gradesResult, semestersResult, jobsResult, countriesResult] = await Promise.all([
     supabase.from("books").select("id,grade_id,semester_id,name,subject_code,academic_year,version,is_published").order("name"),
-    supabase.from("grades").select("id,name").order("sort_order"),
+    supabase.from("grades").select("id,name,country_id").order("sort_order"),
     supabase.from("semesters").select("id,name,grade_id").order("sort_order"),
     supabase.from("curriculum_ingestion_jobs").select("id,book_id,status,total_chunks,processed_chunks,error_message,created_at").order("created_at", { ascending: false }).limit(500),
+    supabase.from("countries").select("id,name").order("sort_order"),
   ]);
   const books = booksResult.data ?? [];
   const grades = gradesResult.data ?? [];
   const semesters = semestersResult.data ?? [];
+  const countries = countriesResult.data ?? [];
   const gradeNames = Object.fromEntries(grades.map((grade) => [grade.id, grade.name]));
   const semesterNames = Object.fromEntries(semesters.map((semester) => [semester.id, semester.name]));
 
@@ -29,10 +31,12 @@ export default async function BooksPage() {
           semesterNames={semesterNames}
           jobs={jobsResult.data ?? []}
           canPublish={profile.role !== "editor"}
+          countries={countries}
+          grades={grades}
         />
       </section>
       <MutationForm action="createBook" title="إضافة كتاب" fields={[
-        { name: "id", label: "معرّف الكتاب", required: true, placeholder: "phy_12" },
+        { name: "id", label: "معرّف الكتاب (اختياري)", placeholder: "يُنشأ تلقائياً" },
         { name: "name", label: "اسم الكتاب", required: true },
         { name: "grade_id", label: "الصف", type: "select", required: true, options: grades.map((grade) => ({ value: grade.id, label: grade.name })) },
         { name: "semester_id", label: "الفصل الدراسي", type: "select", options: semesters.map((semester) => ({ value: semester.id, label: `${semester.name} — ${gradeNames[semester.grade_id] ?? ""}` })) },

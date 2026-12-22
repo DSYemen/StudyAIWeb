@@ -3,35 +3,46 @@ import { z } from "zod";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 const shortId = z.string().trim().min(2).max(80).regex(/^[\p{L}\p{N}_-]+$/u, "المعرّف يجب أن يتكون من حروف أو أرقام أو شرطة.");
+const optionalShortId = z.union([shortId, z.literal("")]).optional();
+function generateId(prefix: string, name?: string) {
+  const slug = (name ?? "")
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 48);
+  return `${prefix}_${slug || crypto.randomUUID().slice(0, 8)}`;
+}
 const title = z.string().trim().min(2).max(180);
 const countrySchema = z.object({
-  id: shortId, name: title, code: z.string().trim().length(2).toUpperCase(),
+  id: optionalShortId, name: title, code: z.string().trim().length(2).toUpperCase(),
   flag_emoji: z.string().trim().max(8).default("🏳️"), sort_order: z.number().int().min(0).default(0),
 });
 const gradeSchema = z.object({
-  id: shortId, country_id: shortId, name: title, track: z.enum(["general", "scientific", "literary"]).default("general"),
+  id: optionalShortId, country_id: shortId, name: title, track: z.enum(["general", "scientific", "literary"]).default("general"),
   sort_order: z.number().int().min(0).default(0),
 });
 const semesterSchema = z.object({
-  id: shortId, grade_id: shortId, term_number: z.number().int().min(0).max(3),
-  name: title, sort_order: z.number().int().min(0).default(0),
+  id: optionalShortId,
+  name: title, term_number: z.number().int().min(0).max(3).default(0),
+  sort_order: z.number().int().min(0).default(0),
 });
 const bookSchema = z.object({
-  id: shortId, grade_id: shortId, semester_id: shortId.optional().or(z.literal("")),
+  id: optionalShortId, grade_id: shortId, semester_id: shortId.optional().or(z.literal("")),
   name: title, subject_code: z.string().trim().max(20).optional().or(z.literal("")),
   academic_year: z.string().trim().max(20).default("2025-2026"),
 });
 const unitSchema = z.object({
-  id: shortId, book_id: shortId, semester_id: shortId.optional().or(z.literal("")),
+  id: optionalShortId, book_id: shortId, semester_id: shortId.optional().or(z.literal("")),
   title, description: z.string().trim().max(2000).default(""), order_index: z.number().int().min(0).default(0),
 });
 const lessonSchema = z.object({
-  id: shortId, unit_id: shortId, title, content: z.string().trim().min(1).max(50000),
+  id: optionalShortId, unit_id: shortId, title, content: z.string().trim().min(1).max(50000),
   summary: z.string().trim().max(4000).default(""), page_number: z.number().int().min(1).default(1),
   order_index: z.number().int().min(0).default(0),
 });
 const nodeSchema = z.object({
-  id: shortId, book_id: shortId, country_id: shortId.optional().or(z.literal("")),
+  id: optionalShortId, book_id: shortId, country_id: shortId.optional().or(z.literal("")),
   grade_id: shortId.optional().or(z.literal("")), semester_id: shortId.optional().or(z.literal("")),
   type: z.enum(["book", "unit", "lesson", "section", "concept", "formula", "summary", "exercise"]),
   title, content: z.string().trim().max(50000).default(""), page_number: z.number().int().min(1),
@@ -39,7 +50,7 @@ const nodeSchema = z.object({
   order_index: z.number().int().min(0).default(0),
 });
 const questionSchema = z.object({
-  id: shortId, section_id: shortId, subject_id: shortId, country_id: shortId,
+  id: optionalShortId, section_id: shortId, subject_id: shortId, country_id: shortId,
   grade_id: shortId, semester_id: shortId.optional().or(z.literal("")),
   question_text: z.string().trim().min(3).max(10000),
   option_a: title, option_b: title, option_c: title, option_d: title,
@@ -60,6 +71,8 @@ const actions = z.discriminatedUnion("action", [
   z.object({ action: z.literal("toggleBookPublication"), data: z.object({ book_id: shortId, is_published: z.boolean() }) }),
   z.object({ action: z.literal("toggleBooksPublication"), data: z.object({ book_ids: z.array(shortId).min(1).max(500), is_published: z.boolean() }) }),
   z.object({ action: z.literal("toggleNodePublication"), data: z.object({ node_id: shortId, is_published: z.boolean() }) }),
+  z.object({ action: z.literal("toggleNodesPublication"), data: z.object({ node_ids: z.array(shortId).min(1).max(500), is_published: z.boolean() }) }),
+  z.object({ action: z.literal("deleteNodes"), data: z.object({ node_ids: z.array(shortId).min(1).max(500) }) }),
   z.object({ action: z.literal("toggleQuestionPublication"), data: z.object({ question_id: shortId, is_published: z.boolean() }) }),
   z.object({ action: z.literal("updateUserAccess"), data: z.object({
     user_id: z.string().uuid(), role: z.enum(["student", "teacher", "editor", "admin", "super_admin"]),
@@ -88,31 +101,51 @@ export async function POST(request: Request) {
     let result;
     switch (body.action) {
       case "createCountry":
-        result = await supabase.from("countries").insert(body.data);
+        result = await supabase.from("countries").insert({
+          ...body.data,
+          id: body.data.id || generateId("country", body.data.name),
+        });
         break;
       case "createGrade":
-        result = await supabase.from("grades").insert(body.data);
+        result = await supabase.from("grades").insert({
+          ...body.data,
+          id: body.data.id || generateId("grade", body.data.name),
+        });
         break;
       case "createSemester":
-        result = await supabase.from("semesters").insert(body.data);
+        result = await supabase.from("semesters").insert({
+          ...body.data,
+          id: body.data.id || generateId("semester", body.data.name),
+          grade_id: null,
+        });
         break;
       case "createBook": {
         const { semester_id, subject_code, ...book } = body.data;
         result = await supabase.from("books").insert({
-          ...book, semester_id: semester_id || null, subject_code: subject_code || null,
+          ...book,
+          id: body.data.id || generateId("book", body.data.name),
+          semester_id: semester_id || null, subject_code: subject_code || null,
           is_published: false, version: 1,
         });
         break;
       }
       case "createUnit":
-        result = await supabase.from("units").insert({ ...body.data, semester_id: body.data.semester_id || null });
+        result = await supabase.from("units").insert({
+          ...body.data,
+          id: body.data.id || generateId("unit", body.data.title),
+          semester_id: body.data.semester_id || null,
+        });
         break;
       case "createLesson":
-        result = await supabase.from("lessons").insert(body.data);
+        result = await supabase.from("lessons").insert({
+          ...body.data,
+          id: body.data.id || generateId("lesson", body.data.title),
+        });
         break;
       case "createNode":
         result = await supabase.from("nodes").insert({
           ...body.data,
+          id: body.data.id || generateId("node", body.data.title),
           country_id: body.data.country_id || null,
           grade_id: body.data.grade_id || null,
           semester_id: body.data.semester_id || null,
@@ -122,7 +155,9 @@ export async function POST(request: Request) {
         break;
       case "createQuestion":
         result = await supabase.from("question_bank_items").insert({
-          ...body.data, semester_id: body.data.semester_id || null,
+          ...body.data,
+          id: body.data.id || generateId("question", body.data.question_text),
+          semester_id: body.data.semester_id || null,
         });
         break;
       case "toggleBookPublication": {
@@ -177,6 +212,25 @@ export async function POST(request: Request) {
         if (!updatedBook) return NextResponse.json({ error: "تغير إصدار الكتاب بالتزامن. أعد تحميل الصفحة وحاول مجدداً." }, { status: 409 });
         result = await supabase.from("nodes").update({ is_published: body.data.is_published }).eq("id", body.data.node_id);
         if (result.error) return NextResponse.json({ error: `تعذر تحديث المقطع بعد رفع إصدار الكتاب: ${result.error.message}` }, { status: 500 });
+        break;
+      }
+      case "toggleNodesPublication": {
+        const uniqueIds = [...new Set(body.data.node_ids)];
+        const { data: nodes, error: nodesError } = await supabase.from("nodes")
+          .select("id,book_id").in("id", uniqueIds);
+        if (nodesError) return NextResponse.json({ error: nodesError.message }, { status: 400 });
+        if (!nodes?.length) return NextResponse.json({ error: "لم يتم العثور على العقد المحددة." }, { status: 404 });
+        const bookIds = [...new Set(nodes.map((node) => node.book_id))];
+        for (const bookId of bookIds) {
+          const { data: book } = await supabase.from("books").select("version").eq("id", bookId).single();
+          if (book) await supabase.from("books").update({ version: book.version + 1 }).eq("id", bookId).eq("version", book.version);
+        }
+        result = await supabase.from("nodes").update({ is_published: body.data.is_published }).in("id", uniqueIds);
+        break;
+      }
+      case "deleteNodes": {
+        const uniqueIds = [...new Set(body.data.node_ids)];
+        result = await supabase.from("nodes").delete().in("id", uniqueIds);
         break;
       }
       case "toggleQuestionPublication":

@@ -74,7 +74,7 @@ CREATE INDEX IF NOT EXISTS idx_grades_country_id ON public.grades(country_id);
 -- 2.3 Semesters / Academic Terms
 CREATE TABLE IF NOT EXISTS public.semesters (
     id TEXT PRIMARY KEY,
-    grade_id TEXT NOT NULL REFERENCES public.grades(id) ON DELETE CASCADE,
+    grade_id TEXT,
     term_number SMALLINT NOT NULL CHECK (term_number IN (0, 1, 2, 3)), -- 0 = Full Year, 1 = Term 1, 2 = Term 2
     name TEXT NOT NULL,
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
@@ -816,16 +816,10 @@ ON CONFLICT (id) DO UPDATE SET
     sort_order = EXCLUDED.sort_order;
 
 -- 8.3 Semesters
-INSERT INTO public.semesters (id, grade_id, term_number, name, sort_order) VALUES
-    ('yemen_g12_sc_full', 'g12_sc', 0, 'العام الدراسي الكامل (المنهج الوزاري)', 1),
-    ('yemen_g12_sc_t1', 'g12_sc', 1, 'الفصل الدراسي الأول', 2),
-    ('yemen_g12_sc_t2', 'g12_sc', 2, 'الفصل الدراسي الثاني', 3),
-    ('yemen_g12_lit_t1', 'g12_lit', 1, 'الفصل الدراسي الأول', 1),
-    ('yemen_g12_lit_t2', 'g12_lit', 2, 'الفصل الدراسي الثاني', 2),
-    ('yemen_g11_t1', 'g11', 1, 'الفصل الدراسي الأول', 1),
-    ('yemen_g11_t2', 'g11', 2, 'الفصل الدراسي الثاني', 2),
-    ('yemen_g10_t1', 'g10', 1, 'الفصل الدراسي الأول', 1),
-    ('yemen_g10_t2', 'g10', 2, 'الفصل الدراسي الثاني', 2)
+INSERT INTO public.semesters (id, term_number, name, sort_order) VALUES
+    ('academic_year_full', 0, 'العام الدراسي الكامل (المنهج الوزاري)', 1),
+    ('semester_1', 1, 'الفصل الدراسي الأول', 2),
+    ('semester_2', 2, 'الفصل الدراسي الثاني', 3)
 ON CONFLICT (id) DO UPDATE SET
     name = EXCLUDED.name,
     term_number = EXCLUDED.term_number,
@@ -833,12 +827,12 @@ ON CONFLICT (id) DO UPDATE SET
 
 -- 8.4 Official Yemeni Grade 12 Scientific Books
 INSERT INTO public.books (id, grade_id, semester_id, name, subject_code, version, is_published) VALUES
-    ('phy_12', 'g12_sc', 'yemen_g12_sc_full', 'الفيزياء - الثالث الثانوي العلمي', 'PHY', 1, TRUE),
-    ('chem_12', 'g12_sc', 'yemen_g12_sc_full', 'الكيمياء - الثالث الثانوي العلمي', 'CHEM', 1, TRUE),
-    ('math_12', 'g12_sc', 'yemen_g12_sc_full', 'الرياضيات (التفاضل والتكامل والجبر والهندسة)', 'MATH', 1, TRUE),
-    ('bio_12', 'g12_sc', 'yemen_g12_sc_full', 'الأحياء - الثالث الثانوي العلمي', 'BIO', 1, TRUE),
-    ('ara_12', 'g12_sc', 'yemen_g12_sc_full', 'اللغة العربية - الثالث الثانوي', 'ARA', 1, TRUE),
-    ('eng_12', 'g12_sc', 'yemen_g12_sc_full', 'English Course for Yemen - Book 6', 'ENG', 1, TRUE)
+    ('phy_12', 'g12_sc', 'academic_year_full', 'الفيزياء - الثالث الثانوي العلمي', 'PHY', 1, TRUE),
+    ('chem_12', 'g12_sc', 'academic_year_full', 'الكيمياء - الثالث الثانوي العلمي', 'CHEM', 1, TRUE),
+    ('math_12', 'g12_sc', 'academic_year_full', 'الرياضيات (التفاضل والتكامل والجبر والهندسة)', 'MATH', 1, TRUE),
+    ('bio_12', 'g12_sc', 'academic_year_full', 'الأحياء - الثالث الثانوي العلمي', 'BIO', 1, TRUE),
+    ('ara_12', 'g12_sc', 'academic_year_full', 'اللغة العربية - الثالث الثانوي', 'ARA', 1, TRUE),
+    ('eng_12', 'g12_sc', 'academic_year_full', 'English Course for Yemen - Book 6', 'ENG', 1, TRUE)
 ON CONFLICT (id) DO UPDATE SET
     name = EXCLUDED.name,
     semester_id = EXCLUDED.semester_id,
@@ -847,11 +841,11 @@ ON CONFLICT (id) DO UPDATE SET
 
 -- 8.5 Sample Units
 INSERT INTO public.units (id, book_id, semester_id, title, description, order_index) VALUES
-    ('phy_12_u1', 'phy_12', 'yemen_g12_sc_t1', 'الوحدة الأولى: كمية التحرك الخطي والمقذوفات', 'كمية التحرك، الدفع، التصادمات، والمقذوفات في بعدين', 1),
-    ('phy_12_u2', 'phy_12', 'yemen_g12_sc_t1', 'الوحدة الثانية: التيار المتردد والحث الكهرومغناطيسي', 'قوانين فاراداي ولنز، المولدات، ودوائر RLC', 2),
-    ('chem_12_u1', 'chem_12', 'yemen_g12_sc_t1', 'الوحدة الأولى: العناصر الانتقالية والاتزان الكيميائي', 'خواص السلسلة الانتقالية الأولى وقوانين الاتزان Kc و Kp', 1),
-    ('math_12_u1', 'math_12', 'yemen_g12_sc_t1', 'الوحدة الأولى: الأعداد المركبة ومبدأ العد', 'الصورة الجبرية والقطبية ونظرية ديموافر والتباديل والتوافيق', 1),
-    ('bio_12_u1', 'bio_12', 'yemen_g12_sc_t1', 'الوحدة الأولى: التنسيق العصبي والهرموني والوراثة', 'السيال العصبي، الغدد الصماء، وتضاعف DNA', 1)
+    ('phy_12_u1', 'phy_12', 'semester_1', 'الوحدة الأولى: كمية التحرك الخطي والمقذوفات', 'كمية التحرك، الدفع، التصادمات، والمقذوفات في بعدين', 1),
+    ('phy_12_u2', 'phy_12', 'semester_1', 'الوحدة الثانية: التيار المتردد والحث الكهرومغناطيسي', 'قوانين فاراداي ولنز، المولدات، ودوائر RLC', 2),
+    ('chem_12_u1', 'chem_12', 'semester_1', 'الوحدة الأولى: العناصر الانتقالية والاتزان الكيميائي', 'خواص السلسلة الانتقالية الأولى وقوانين الاتزان Kc و Kp', 1),
+    ('math_12_u1', 'math_12', 'semester_1', 'الوحدة الأولى: الأعداد المركبة ومبدأ العد', 'الصورة الجبرية والقطبية ونظرية ديموافر والتباديل والتوافيق', 1),
+    ('bio_12_u1', 'bio_12', 'semester_1', 'الوحدة الأولى: التنسيق العصبي والهرموني والوراثة', 'السيال العصبي، الغدد الصماء، وتضاعف DNA', 1)
 ON CONFLICT (id) DO UPDATE SET
     title = EXCLUDED.title,
     description = EXCLUDED.description,
@@ -891,12 +885,12 @@ ON CONFLICT (id) DO UPDATE SET
 
 -- 8.7 Curriculum Nodes (Tree + Searchable RAG Chunks; `embedding` populated by Web Admin / Edge Function)
 INSERT INTO public.nodes (id, book_id, country_id, grade_id, semester_id, type, title, content, page_number, order_index, parent_id, path, version, is_published) VALUES
-    ('node_phy_12_u1', 'phy_12', 'yemen', 'g12_sc', 'yemen_g12_sc_t1', 'unit', 'الوحدة الأولى: كمية التحرك الخطي والمقذوفات', 'تشمل مفاهيم كمية التحرك والدفع والتصادم المرن وغير المرن والمقذوفات.', 10, 1, NULL, '/phy_12/u1', 1, TRUE),
-    ('node_phy_12_u1_l1', 'phy_12', 'yemen', 'g12_sc', 'yemen_g12_sc_t1', 'lesson', 'كمية التحرك الخطي وحفظها', 'P = m * v، الدفع J = F * Δt = ΔP. في التصادم المرن يُحفظ كل من كمية التحرك وطاقة الحركة.', 12, 1, 'node_phy_12_u1', '/phy_12/u1/l1', 1, TRUE),
-    ('node_phy_12_u2', 'phy_12', 'yemen', 'g12_sc', 'yemen_g12_sc_t1', 'unit', 'الوحدة الثانية: التيار المتردد والحث الكهرومغناطيسي', 'دراسة دوائر التيار المتردد والمفاعلة الحثية والسعوية والرنين.', 45, 2, NULL, '/phy_12/u2', 1, TRUE),
-    ('node_phy_12_u2_l1', 'phy_12', 'yemen', 'g12_sc', 'yemen_g12_sc_t1', 'lesson', 'التيار المتردد والقيمة الفعالة', 'I_eff = I_max / √2، المفاعلة الحثية XL = 2πfL، والمفاعلة السعوية XC = 1 / (2πfC).', 48, 1, 'node_phy_12_u2', '/phy_12/u2/l1', 1, TRUE),
-    ('node_math_12_u1', 'math_12', 'yemen', 'g12_sc', 'yemen_g12_sc_t1', 'unit', 'الوحدة الأولى: الأعداد المركبة', 'العمليات على الأعداد المركبة في الصورة الجبرية والقطبية.', 15, 1, NULL, '/math_12/u1', 1, TRUE),
-    ('node_math_12_u1_l1', 'math_12', 'yemen', 'g12_sc', 'yemen_g12_sc_t1', 'lesson', 'نظرية ديموافر وتطبيقاتها', 'حساب قوى وجذور الأعداد المركبة باستخدام الصورة القطبية [ر، هـ].', 18, 1, 'node_math_12_u1', '/math_12/u1/l1', 1, TRUE)
+    ('node_phy_12_u1', 'phy_12', 'yemen', 'g12_sc', 'semester_1', 'unit', 'الوحدة الأولى: كمية التحرك الخطي والمقذوفات', 'تشمل مفاهيم كمية التحرك والدفع والتصادم المرن وغير المرن والمقذوفات.', 10, 1, NULL, '/phy_12/u1', 1, TRUE),
+    ('node_phy_12_u1_l1', 'phy_12', 'yemen', 'g12_sc', 'semester_1', 'lesson', 'كمية التحرك الخطي وحفظها', 'P = m * v، الدفع J = F * Δt = ΔP. في التصادم المرن يُحفظ كل من كمية التحرك وطاقة الحركة.', 12, 1, 'node_phy_12_u1', '/phy_12/u1/l1', 1, TRUE),
+    ('node_phy_12_u2', 'phy_12', 'yemen', 'g12_sc', 'semester_1', 'unit', 'الوحدة الثانية: التيار المتردد والحث الكهرومغناطيسي', 'دراسة دوائر التيار المتردد والمفاعلة الحثية والسعوية والرنين.', 45, 2, NULL, '/phy_12/u2', 1, TRUE),
+    ('node_phy_12_u2_l1', 'phy_12', 'yemen', 'g12_sc', 'semester_1', 'lesson', 'التيار المتردد والقيمة الفعالة', 'I_eff = I_max / √2، المفاعلة الحثية XL = 2πfL، والمفاعلة السعوية XC = 1 / (2πfC).', 48, 1, 'node_phy_12_u2', '/phy_12/u2/l1', 1, TRUE),
+    ('node_math_12_u1', 'math_12', 'yemen', 'g12_sc', 'semester_1', 'unit', 'الوحدة الأولى: الأعداد المركبة', 'العمليات على الأعداد المركبة في الصورة الجبرية والقطبية.', 15, 1, NULL, '/math_12/u1', 1, TRUE),
+    ('node_math_12_u1_l1', 'math_12', 'yemen', 'g12_sc', 'semester_1', 'lesson', 'نظرية ديموافر وتطبيقاتها', 'حساب قوى وجذور الأعداد المركبة باستخدام الصورة القطبية [ر، هـ].', 18, 1, 'node_math_12_u1', '/math_12/u1/l1', 1, TRUE)
 ON CONFLICT (id) DO UPDATE SET
     title = EXCLUDED.title,
     content = EXCLUDED.content,
@@ -917,9 +911,9 @@ ON CONFLICT (id) DO UPDATE SET
     color_hex = EXCLUDED.color_hex;
 
 INSERT INTO public.question_bank_sections (id, subject_id, grade_id, semester_id, title, description) VALUES
-    ('sec_phy_1', 'phy', 'g12_sc', 'yemen_g12_sc_full', 'النماذج الوزارية - الفيزياء', 'أسئلة اختبارات الشهادة الثانوية اليمنية في الفيزياء'),
-    ('sec_chem_1', 'chem', 'g12_sc', 'yemen_g12_sc_full', 'النماذج الوزارية - الكيمياء', 'أسئلة اختبارات الشهادة الثانوية اليمنية في الكيمياء'),
-    ('sec_math_1', 'math', 'g12_sc', 'yemen_g12_sc_full', 'النماذج الوزارية - الرياضيات', 'أسئلة الجبر والهندسة والتفاضل والتكامل')
+    ('sec_phy_1', 'phy', 'g12_sc', 'academic_year_full', 'النماذج الوزارية - الفيزياء', 'أسئلة اختبارات الشهادة الثانوية اليمنية في الفيزياء'),
+    ('sec_chem_1', 'chem', 'g12_sc', 'academic_year_full', 'النماذج الوزارية - الكيمياء', 'أسئلة اختبارات الشهادة الثانوية اليمنية في الكيمياء'),
+    ('sec_math_1', 'math', 'g12_sc', 'academic_year_full', 'النماذج الوزارية - الرياضيات', 'أسئلة الجبر والهندسة والتفاضل والتكامل')
 ON CONFLICT (id) DO UPDATE SET
     title = EXCLUDED.title,
     description = EXCLUDED.description;
@@ -931,7 +925,7 @@ INSERT INTO public.question_bank_items (id, section_id, subject_id, country_id, 
         'phy',
         'yemen',
         'g12_sc',
-        'yemen_g12_sc_t1',
+        'semester_1',
         'جسم كتلته 4 kg يتحرك بسرعة 5 m/s، ما مقدار كمية تحركه الخطي بوحدة kg·m/s؟',
         '9',
         '20',
@@ -949,7 +943,7 @@ INSERT INTO public.question_bank_items (id, section_id, subject_id, country_id, 
         'phy',
         'yemen',
         'g12_sc',
-        'yemen_g12_sc_t1',
+        'semester_1',
         'في دائرة تيار متردد تحتوي على ملف حث نقي فقط، فإن فرق الطور بين الجهد والتيار يساوي:',
         'صفر',
         '90° ويتقدم الجهد على التيار',
@@ -967,7 +961,7 @@ INSERT INTO public.question_bank_items (id, section_id, subject_id, country_id, 
         'math',
         'yemen',
         'g12_sc',
-        'yemen_g12_sc_t1',
+        'semester_1',
         'إذا كان العدد المركب ع = 1 + ت، فإن مقياسه يساوي:',
         '1',
         '2',
@@ -994,7 +988,7 @@ INSERT INTO public.study_materials (id, subject, title, content_markdown, level,
         'الصف الثالث الثانوي - علمي',
         'yemen',
         'g12_sc',
-        'yemen_g12_sc_t1'
+        'semester_1'
     ),
     (
         'mat_math_12_complex_summary',
@@ -1004,7 +998,7 @@ INSERT INTO public.study_materials (id, subject, title, content_markdown, level,
         'الصف الثالث الثانوي - علمي',
         'yemen',
         'g12_sc',
-        'yemen_g12_sc_t1'
+        'semester_1'
     )
 ON CONFLICT (id) DO UPDATE SET
     title = EXCLUDED.title,
