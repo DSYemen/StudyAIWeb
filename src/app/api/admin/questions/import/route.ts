@@ -5,7 +5,7 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 export const runtime = "nodejs";
 
 const questionSchema = z.object({
-  id: z.string().trim().min(2).max(80),
+  id: z.string().trim().min(2).max(80).optional().default(""),
   section_id: z.string().trim().min(2).max(80),
   subject_id: z.string().trim().min(2).max(80),
   country_id: z.string().trim().min(2).max(80),
@@ -23,6 +23,12 @@ const questionSchema = z.object({
   difficulty: z.enum(["easy", "medium", "hard"]).optional().default("medium"),
 });
 
+function generateQuestionId(index: number, questionText: string) {
+  const slug = questionText.normalize("NFKC").toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, "_").replace(/^_+|_+$/g, "").slice(0, 48);
+  return `question_${slug || crypto.randomUUID().slice(0, 8)}_${index + 1}`;
+}
+
 function parseCsv(input: string): Array<Record<string, string>> {
   const rows: string[][] = [];
   let row: string[] = [];
@@ -39,6 +45,7 @@ function parseCsv(input: string): Array<Record<string, string>> {
     else if (char === "\n") { row.push(cell); rows.push(row); row = []; cell = ""; }
     else if (char !== "\r") cell += char;
   }
+
   if (quoted) throw new Error("ملف CSV يحتوي على علامة اقتباس غير مكتملة.");
   if (cell || row.length) { row.push(cell); rows.push(row); }
   const headers = rows.shift()?.map((header) => header.trim().replace(/^\uFEFF/, "")) ?? [];
@@ -74,8 +81,11 @@ export async function POST(request: Request) {
       const firstIssue = parsed.error.issues[0];
       return NextResponse.json({ error: `السطر ${Number(firstIssue?.path[0] ?? 0) + 1}: ${firstIssue?.message ?? "بيانات غير صالحة."}` }, { status: 400 });
     }
-    const payload = parsed.data.map((item) => ({
-      ...item, semester_id: item.semester_id || null, is_published: false,
+    const payload = parsed.data.map((item, index) => ({
+      ...item,
+      id: item.id || generateQuestionId(index, item.question_text),
+      semester_id: item.semester_id || null,
+      is_published: false,
     }));
     const { error } = await supabase.from("question_bank_items").insert(payload);
     if (error) return NextResponse.json({ error: error.code === "23505" ? "يوجد معرّف سؤال مكرر." : error.message }, { status: 400 });

@@ -12,19 +12,36 @@ export async function generateEmbeddings(texts: string[], taskType: "RETRIEVAL_D
   if (!apiKey) throw new Error("يرجى ضبط GEMINI_API_KEY لتفعيل البحث والتضمينات.");
   if (!texts.length) return [];
   const ai = new GoogleGenAI({ apiKey });
+  async function embedOne(text: string) {
+    const result = await ai.models.embedContent({
+      model: "gemini-embedding-2",
+      contents: text.slice(0, 8000),
+      config: { taskType, outputDimensionality: 1536 },
+    });
+    const values = result.embeddings?.[0]?.values;
+    if (!values) throw new Error("لم يعرض مزود التضمينات أي متجه.");
+    if (values.length === 1536) {
+      if (values.every((value) => Number.isFinite(value))) return values;
+      throw new Error("تضمن مزود التضمينات قيماً رقمية غير صالحة.");
+    }
+    if (values.length > 1536) {
+      const truncated = values.slice(0, 1536);
+      if (truncated.every((value) => Number.isFinite(value))) return truncated;
+      throw new Error("تضمن مزود التضمينات قيماً رقمية غير صالحة.");
+    }
+    throw new Error(`أعاد مزود التضمينات بُعداً غير متوافق: ${values.length} بدلاً من 1536.`);
+  }
   let lastError: unknown;
   for (let attempt = 0; attempt < 7; attempt++) {
     try {
-      const result = await ai.models.embedContent({
-        model: "gemini-embedding-2",
-        contents: texts.map((text) => text.slice(0, 8000)),
-        config: { taskType, outputDimensionality: 1536 },
-      });
-      const embeddings = result.embeddings?.map((embedding) => embedding.values) ?? [];
-      if (embeddings.length !== texts.length || embeddings.some((values) => !values || values.length !== 1536)) {
-        throw new Error("أعاد مزود التضمينات نتيجة غير متوافقة مع vector(1536).");
+      if (texts.length === 1) return [await embedOne(texts[0])];
+      const embeddings: number[][] = [];
+      for (let index = 0; index < texts.length; index += 4) {
+        const batch = texts.slice(index, index + 4);
+        const batchEmbeddings = await Promise.all(batch.map((text) => embedOne(text)));
+        embeddings.push(...batchEmbeddings);
       }
-      return embeddings as number[][];
+      return embeddings;
     } catch (error) {
       lastError = error;
       const message = error instanceof Error ? `${error.name} ${error.message}` : String(error);

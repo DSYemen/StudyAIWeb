@@ -74,6 +74,8 @@ const actions = z.discriminatedUnion("action", [
   z.object({ action: z.literal("toggleNodesPublication"), data: z.object({ node_ids: z.array(shortId).min(1).max(500), is_published: z.boolean() }) }),
   z.object({ action: z.literal("deleteNodes"), data: z.object({ node_ids: z.array(shortId).min(1).max(500) }) }),
   z.object({ action: z.literal("toggleQuestionPublication"), data: z.object({ question_id: shortId, is_published: z.boolean() }) }),
+  z.object({ action: z.literal("toggleQuestionsPublication"), data: z.object({ question_ids: z.array(shortId).min(1).max(500), is_published: z.boolean() }) }),
+  z.object({ action: z.literal("deleteQuestions"), data: z.object({ question_ids: z.array(shortId).min(1).max(500) }) }),
   z.object({ action: z.literal("updateUserAccess"), data: z.object({
     user_id: z.string().uuid(), role: z.enum(["student", "teacher", "editor", "admin", "super_admin"]),
     status: z.enum(["active", "suspended", "deleted"]),
@@ -236,6 +238,14 @@ export async function POST(request: Request) {
       case "toggleQuestionPublication":
         result = await supabase.from("question_bank_items")
           .update({ is_published: body.data.is_published }).eq("id", body.data.question_id);
+        break;
+      case "toggleQuestionsPublication":
+        result = await supabase.from("question_bank_items")
+          .update({ is_published: body.data.is_published }).in("id", [...new Set(body.data.question_ids)]);
+        break;
+      case "deleteQuestions":
+        result = await supabase.from("question_bank_items")
+          .delete().in("id", [...new Set(body.data.question_ids)]);
         break;
       case "updateUserAccess": {
         if (!["admin", "super_admin"].includes(actor.role)) {
