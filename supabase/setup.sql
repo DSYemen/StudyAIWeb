@@ -1155,3 +1155,141 @@ REVOKE ALL ON public.app_schema_migrations FROM anon, authenticated;
 INSERT INTO public.app_schema_migrations (version, name)
 VALUES ('20261220233000', 'initial_setup')
 ON CONFLICT (version) DO NOTHING;
+
+-- ---------------------------------------------------------------------------
+-- Idempotent upgrades for databases created by older setup.sql/migration files.
+-- setup.sql remains the only SQL file required to initialize or upgrade.
+-- ---------------------------------------------------------------------------
+
+UPDATE storage.buckets
+SET allowed_mime_types = CASE
+    WHEN allowed_mime_types IS NULL THEN ARRAY['text/markdown']::TEXT[]
+    WHEN 'text/markdown' = ANY(allowed_mime_types) THEN allowed_mime_types
+    ELSE array_append(allowed_mime_types, 'text/markdown')
+END
+WHERE id = 'curriculum-pdfs';
+
+ALTER TABLE public.curriculum_ingestion_jobs
+    ADD COLUMN IF NOT EXISTS semester_id TEXT REFERENCES public.semesters(id) ON DELETE SET NULL;
+
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1
+        FROM information_schema.columns
+        WHERE table_schema = 'public'
+          AND table_name = 'semesters'
+          AND column_name = 'grade_id'
+    ) THEN
+        ALTER TABLE public.semesters DROP CONSTRAINT IF EXISTS semesters_grade_id_fkey;
+        ALTER TABLE public.semesters ALTER COLUMN grade_id DROP NOT NULL;
+    END IF;
+END;
+$$;
+
+INSERT INTO public.semesters (id, grade_id, term_number, name, is_active, sort_order)
+VALUES
+    ('academic_year_full', NULL, 0, 'العام الدراسي الكامل (المنهج الوزاري)', TRUE, 1),
+    ('semester_1', NULL, 1, 'الفصل الدراسي الأول', TRUE, 2),
+    ('semester_2', NULL, 2, 'الفصل الدراسي الثاني', TRUE, 3)
+ON CONFLICT (id) DO UPDATE SET
+    grade_id = NULL,
+    term_number = EXCLUDED.term_number,
+    name = EXCLUDED.name,
+    is_active = TRUE,
+    sort_order = EXCLUDED.sort_order;
+
+DO $$
+DECLARE
+    table_name TEXT;
+BEGIN
+    FOREACH table_name IN ARRAY ARRAY[
+        'books','units','nodes','question_bank_sections',
+        'question_bank_items','study_materials','profiles',
+        'curriculum_ingestion_jobs'
+    ]
+    LOOP
+        IF EXISTS (
+            SELECT 1
+            FROM information_schema.columns c
+            WHERE c.table_schema = 'public'
+              AND c.table_name = table_name
+              AND c.column_name = 'semester_id'
+        ) THEN
+            EXECUTE format(
+                'UPDATE public.%I t
+                 SET semester_id = CASE s.term_number
+                     WHEN 0 THEN ''academic_year_full''
+                     WHEN 1 THEN ''semester_1''
+                     ELSE ''semester_2''
+                 END
+                 FROM public.semesters s
+                 WHERE t.semester_id = s.id',
+                table_name
+            );
+        END IF;
+    END LOOP;
+END;
+$$;
+
+UPDATE public.semesters
+SET grade_id = NULL
+WHERE grade_id IS NOT NULL;
+
+DELETE FROM public.semesters
+WHERE id NOT IN ('academic_year_full', 'semester_1', 'semester_2');
+
+DO $$
+DECLARE
+    table_dimensions INTEGER;
+BEGIN
+    SELECT a.atttypmod
+    INTO table_dimensions
+    FROM pg_attribute a
+    JOIN pg_class c ON c.oid = a.attrelid
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'public'
+      AND c.relname = 'nodes'
+      AND a.attname = 'embedding';
+
+    IF table_dimensions IS DISTINCT FROM 1536 THEN
+        DROP INDEX IF EXISTS public.idx_nodes_embedding_hnsw;
+        ALTER TABLE public.nodes
+            ALTER COLUMN embedding TYPE extensions.vector(1536) USING NULL;
+        CREATE INDEX IF NOT EXISTS idx_nodes_embedding_hnsw
+            ON public.nodes USING hnsw (embedding extensions.vector_cosine_ops)
+            WITH (m = 16, ef_construction = 64);
+
+        DROP INDEX IF EXISTS public.idx_qb_items_embedding_hnsw;
+        ALTER TABLE public.question_bank_items
+            ALTER COLUMN embedding TYPE extensions.vector(1536) USING NULL;
+        CREATE INDEX IF NOT EXISTS idx_qb_items_embedding_hnsw
+            ON public.question_bank_items USING hnsw (embedding extensions.vector_cosine_ops);
+
+        DROP INDEX IF EXISTS public.idx_study_materials_embedding_hnsw;
+        ALTER TABLE public.study_materials
+            ALTER COLUMN embedding TYPE extensions.vector(1536) USING NULL;
+        CREATE INDEX IF NOT EXISTS idx_study_materials_embedding_hnsw
+            ON public.study_materials USING hnsw (embedding extensions.vector_cosine_ops);
+
+        ALTER TABLE public.curriculum_ingestion_jobs
+            ALTER COLUMN embedding_model SET DEFAULT 'gemini-embedding-2';
+
+        UPDATE public.curriculum_ingestion_jobs
+        SET embedding_model = 'gemini-embedding-2',
+            status = CASE WHEN status = 'completed' THEN 'failed' ELSE status END,
+            error_message = CASE
+                WHEN status = 'completed'
+                THEN 'تمت ترقية التضمينات إلى gemini-embedding-2 وبُعد 1536. أعِد معالجة الملف لإنشاء التضمينات الجديدة.'
+                ELSE error_message
+            END;
+    END IF;
+END;
+$$;
+
+INSERT INTO public.app_schema_migrations (version, name)
+VALUES
+    ('20261220232900', 'markdown_curriculum_import'),
+    ('20261222023000', 'gemini_embedding_1536_resumable'),
+    ('20261222031500', 'global_semesters_auto_ids_filters')
+ON CONFLICT (version) DO NOTHING;
