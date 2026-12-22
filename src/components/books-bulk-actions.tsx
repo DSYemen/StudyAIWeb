@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import { readApiJson } from "@/lib/api-response";
 import { FileUp, Layers3 } from "lucide-react";
 import Link from "next/link";
 import { DataTable, StatusPill } from "@/components/data-table";
@@ -111,8 +112,11 @@ export function BooksBulkActions({
             headers: { "content-type": "application/json" },
             body: JSON.stringify({ jobId: job.id }),
           });
-          const result = await response.json();
-          if (!response.ok) throw new Error(result.error ?? "تعذرت معالجة أحد الكتب.");
+          const result = await readApiJson<{
+            continueProcessing: boolean;
+            processedChunks: number;
+            totalChunks: number;
+          }>(response, "تعذرت معالجة أحد الكتب.");
           continueProcessing = Boolean(result.continueProcessing);
           setMessage(`جارٍ معالجة الكتب المحددة: أكملت ${completed} من ${selected.length}، والمقاطع ${result.processedChunks}/${result.totalChunks}.`);
           if (continueProcessing) await new Promise((resolve) => setTimeout(resolve, 300));

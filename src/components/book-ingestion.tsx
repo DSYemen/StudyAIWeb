@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { FileUp, Play } from "lucide-react";
+import { readApiJson } from "@/lib/api-response";
 
 type Job = { id: string; status: string; processed_chunks: number; total_chunks: number; error_message: string | null };
 
@@ -39,8 +40,7 @@ export function BookIngestion({
         data.set("bookId", bookId);
         if (semesterId) data.set("semesterId", semesterId);
         const response = await fetch("/api/admin/ingest-book", { method: "POST", body: data });
-        const result = await response.json();
-        if (!response.ok) throw new Error(result.error ?? `تعذر رفع الملف ${file.name}.`);
+        const result = await readApiJson<{ jobId: string }>(response, `تعذر رفع الملف ${file.name}.`);
         uploaded++;
         setMessage(`تم رفع ${uploaded} من ${files.length} ملفاً، والملف الحالي قيد المعالجة.`);
         setJobs((current) => [
@@ -71,8 +71,7 @@ export function BookIngestion({
         const response = await fetch("/api/admin/ingest-book/process", {
           method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jobId }),
         });
-        result = await response.json();
-        if (!response.ok) throw new Error(result.error ?? "تعذرت معالجة الملف.");
+        result = await readApiJson<typeof result>(response, "تعذرت معالجة الملف.");
         setJobs((current) => current.map((job) => job.id === jobId
           ? {
             ...job,
