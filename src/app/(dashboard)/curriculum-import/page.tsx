@@ -16,8 +16,8 @@ export default async function CurriculumImportPage() {
   return <>
     <PageHeading
       eyebrow="استيراد المناهج"
-      title="استيراد ملف Markdown"
-      description="اربط ملف المنهج بالدولة والصف والفصل والكتاب، ثم عالجه إلى مقاطع وتضمينات جاهزة للمراجعة."
+      title="استيراد مناهج Markdown"
+      description="اربط ملفات .md/.markdown بمادة أو كتاب موجود بالدولة والصف والفصل، ثم عالجها إلى مقاطع مسودة جاهزة للمراجعة."
     />
     {hasError
       ? <DataError message="تعذر تحميل تصنيفات المناهج والكتب. تحقق من إعداد قاعدة البيانات ثم أعد المحاولة." />

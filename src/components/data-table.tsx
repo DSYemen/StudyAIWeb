@@ -1,4 +1,7 @@
+"use client";
+
 import { AlertCircle, Inbox } from "lucide-react";
+import { useEffect, useRef } from "react";
 
 export type TableColumn<Row> = {
   key: keyof Row | string;
@@ -34,6 +37,35 @@ export function DataTable<Row extends Record<string, unknown>>({
         </tbody>
       </table>
     </div>
+  );
+}
+
+export function SelectionCheckbox({
+  checked,
+  indeterminate = false,
+  onChange,
+  label,
+}: {
+  checked: boolean;
+  indeterminate?: boolean;
+  onChange: (checked: boolean) => void;
+  label: string;
+}) {
+  const ref = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (ref.current) ref.current.indeterminate = indeterminate;
+  }, [indeterminate]);
+
+  return (
+    <input
+      ref={ref}
+      type="checkbox"
+      checked={checked}
+      onChange={(event) => onChange(event.target.checked)}
+      aria-label={label}
+      className="selection-checkbox"
+    />
   );
 }
 

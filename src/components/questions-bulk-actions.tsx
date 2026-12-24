@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Trash2 } from "lucide-react";
-import { DataTable, StatusPill } from "@/components/data-table";
+import { DataTable, SelectionCheckbox, StatusPill } from "@/components/data-table";
 import { RecordEditor } from "@/components/record-editor";
 
 type QuestionItem = {
@@ -89,16 +89,22 @@ export function QuestionsBulkActions({
 
   return <>
     <h2 className="card-title">الأسئلة ({filtered.length})</h2>
-    <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(140px, 1fr))", gap: 10, marginBottom: 14 }}>
-      <div className="field"><label>الدولة</label><select value={countryId} onChange={(event) => { setCountryId(event.target.value); setGradeId(""); }}><option value="">كل الدول</option>{countries.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></div>
-      <div className="field"><label>الصف</label><select value={gradeId} onChange={(event) => setGradeId(event.target.value)}><option value="">كل الصفوف</option>{gradeOptions.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></div>
-      <div className="field"><label>المادة</label><select value={subjectId} onChange={(event) => setSubjectId(event.target.value)}><option value="">كل المواد</option>{subjects.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></div>
-      <div className="field"><label>الفصل الدراسي</label><select value={semesterId} onChange={(event) => setSemesterId(event.target.value)}><option value="">كل الفصول</option>{semesters.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></div>
+    <div className="filter-grid">
+      <div className="field"><label>الدولة</label><select value={countryId} onChange={(event) => { setCountryId(event.target.value); setGradeId(""); setSelected([]); }}><option value="">كل الدول</option>{countries.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></div>
+      <div className="field"><label>الصف</label><select value={gradeId} onChange={(event) => { setGradeId(event.target.value); setSelected([]); }}><option value="">كل الصفوف</option>{gradeOptions.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></div>
+      <div className="field"><label>المادة</label><select value={subjectId} onChange={(event) => { setSubjectId(event.target.value); setSelected([]); }}><option value="">كل المواد</option>{subjects.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></div>
+      <div className="field"><label>الفصل الدراسي</label><select value={semesterId} onChange={(event) => { setSemesterId(event.target.value); setSelected([]); }}><option value="">كل الفصول</option>{semesters.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></div>
     </div>
     <div className="toolbar" style={{ alignItems: "center", flexWrap: "wrap" }}>
       <label style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 12 }}>
-        <input type="checkbox" checked={filtered.length > 0 && filtered.every((item) => selected.includes(item.id))} onChange={(event) => setSelected(event.target.checked ? filtered.map((item) => item.id) : [])} style={{ width: 17, height: 17 }} />تحديد الكل
+        <SelectionCheckbox
+          checked={filtered.length > 0 && filtered.every((item) => selected.includes(item.id))}
+          indeterminate={selected.length > 0 && !filtered.every((item) => selected.includes(item.id))}
+          onChange={(checked) => setSelected(checked ? filtered.map((item) => item.id) : [])}
+          label="تحديد الكل أو إلغاء التحديد"
+        />تحديد الكل
       </label>
+      {selected.length > 0 && <button type="button" className="button secondary small" onClick={() => setSelected([])}>إلغاء التحديد ({selected.length})</button>}
       <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }}>
         <button type="button" className="button secondary small" disabled={!selected.length || pending} onClick={() => run("toggleQuestionsPublication", true)}>نشر المحدد</button>
         <button type="button" className="button secondary small" disabled={!selected.length || pending} onClick={() => run("toggleQuestionsPublication", false)}>إلغاء نشر المحدد</button>

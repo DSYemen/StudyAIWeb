@@ -21,7 +21,7 @@ export default async function BooksPage() {
   const semesterNames = Object.fromEntries(semesters.map((semester) => [semester.id, semester.name]));
 
   return <>
-    <PageHeading eyebrow="المحتوى التعليمي" title="الكتب والمناهج" description="إدارة إصدارات الكتب، حالة النشر، ومعالجة الملفات لاستخدامها في البحث الدلالي." />
+    <PageHeading eyebrow="المحتوى التعليمي" title="المواد الدراسية والكتب" description="إدارة المواد الدراسية ككتب مرتبطة بالدولة والصف والفصل، وإعداد محتوى البحث الدلالي ومراجعة النشر." />
     {(booksResult.error || gradesResult.error || semestersResult.error) && <div style={{ marginBottom: 16 }}><DataError /></div>}
     <div className="content-grid">
       <section className="card">
@@ -44,6 +44,6 @@ export default async function BooksPage() {
         { name: "academic_year", label: "العام الدراسي", defaultValue: "2025-2026" },
       ]} buttonLabel="إنشاء مسودة" />
     </div>
-    <div className="callout" style={{ marginTop: 16 }}>يتم إنشاء الكتب الجديدة كمسودات. ارفع الملف وعالجه ثم راجع المقاطع قبل النشر.</div>
+    <div className="callout" style={{ marginTop: 16 }}>الكتاب أو المادة هو السجل الذي يجمع المنهج والمقاطع. لا يختلف استيراد Markdown عنه؛ فهو يرسل ملفاً .md إلى الكتاب المحدد ويقسمه إلى مقاطع مسودة للمراجعة. يمكن رفع PDF/DOCX من صفحة الكتاب، وMarkdown فقط من صفحة استيراد المناهج.</div>
   </>;
 }

@@ -39,7 +39,7 @@ export function CurriculumImporter({
   return <div style={{ display: "grid", gap: 16 }}>
     <section className="card">
       <h2 className="card-title">حدد سياق المنهج</h2>
-      <p className="card-description">اختر الدولة والصف والفصل، ثم اربط الملف بكتاب موجود. سيُحفظ الفصل المختار مع المقاطع حتى لو كان الكتاب يغطي العام الدراسي كاملاً.</p>
+      <p className="card-description">استيراد Markdown هو قناة رفع خاصة بملفات .md/.markdown إلى مادة أو كتاب موجود. اختر الدولة والصف والفصل والكتاب، وسيُحفظ المحتوى كمسودات مرتبطة بالسجل نفسه؛ ولا ينشئ استيراد Markdown سجلاً منفصلاً للمادة.</p>
       <div className="form-grid" style={{ marginTop: 16 }}>
         <div className="field">
           <label htmlFor="import-country">الدولة</label>
